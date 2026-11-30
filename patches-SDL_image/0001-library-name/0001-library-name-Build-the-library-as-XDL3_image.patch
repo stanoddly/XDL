@@ -10,7 +10,7 @@ Subject: [PATCH] library-name: Build the library as XDL3_image
  3 files changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 32448e4bbcde3d08817bf0c61f678c59d6465a8b..40bafec0fee83d2f0e600c25df4d07cb9ad8bfd5 100644
+index 617e5f6f8b9db2adde7f877c8b66374c967d47eb..b942c93287eb233c56dbf6bdb02631319fccc34f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -325,7 +325,7 @@ if(WIN32 AND SDLIMAGE_BUILD_SHARED_LIBS)
@@ -45,15 +45,15 @@ index ddd3768a0c20abdae773cf5f5862b89dd9e3bcba..9b4eb7120570a6686f92bc31a8bae6a7
  Libs.private: @PC_LIBS@
  Cflags: -I${includedir}
 diff --git a/src/version.rc b/src/version.rc
-index 2438deadefdafd01eefe454c411dbe9dbee527da..f605890a624061fa00c958128f9dd30439b7f265 100644
+index 99498b397d56d0e72ee51f5245b937e56e96f703..373c07cfaccdbdf3f94b7f783c2a0827cca67989 100644
 --- a/src/version.rc
 +++ b/src/version.rc
 @@ -26,7 +26,7 @@ BEGIN
-             VALUE "FileVersion", "3, 4, 8, 0\0"
+             VALUE "FileVersion", "3, 4, 10, 0\0"
              VALUE "InternalName", "SDL_image\0"
              VALUE "LegalCopyright", "Copyright (C) 2026 Sam Lantinga\0"
 -            VALUE "OriginalFilename", "SDL3_image.dll\0"
 +            VALUE "OriginalFilename", "XDL3_image.dll\0"
              VALUE "ProductName", "Simple DirectMedia Layer\0"
-             VALUE "ProductVersion", "3, 4, 8, 0\0"
+             VALUE "ProductVersion", "3, 4, 10, 0\0"
          END
