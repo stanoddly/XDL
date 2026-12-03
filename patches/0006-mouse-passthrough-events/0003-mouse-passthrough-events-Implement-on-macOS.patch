@@ -230,10 +230,10 @@ index 77d85935144b51a62f2c254ee45d8dfe8f6ffd7d..909a3f9d7ef6b6b4c4f01c321f59152f
          device->SetWindowFocusable = Cocoa_SetWindowFocusable;
          device->SetWindowParent = Cocoa_SetWindowParent;
 diff --git a/src/video/cocoa/SDL_cocoawindow.h b/src/video/cocoa/SDL_cocoawindow.h
-index b2695bed8e08220381f9272e0b3899bd9e9aafe2..bc15a3bb345acc0958dae59bdc57e178e0336d74 100644
+index 7da1c77ba6a736d188b615d663fa2b1a0772bb8e..fa856cc6c8ddc191ec08e178d8d779a8eb402e07 100644
 --- a/src/video/cocoa/SDL_cocoawindow.h
 +++ b/src/video/cocoa/SDL_cocoawindow.h
-@@ -195,6 +195,8 @@ extern bool Cocoa_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window,
+@@ -196,6 +196,8 @@ extern bool Cocoa_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window,
  extern bool Cocoa_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, bool modal);
  extern bool Cocoa_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent);
  extern bool Cocoa_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window);
@@ -243,7 +243,7 @@ index b2695bed8e08220381f9272e0b3899bd9e9aafe2..bc15a3bb345acc0958dae59bdc57e178
  extern void Cocoa_MenuVisibilityCallback(void *userdata, const char *name, const char *oldValue, const char *newValue);
  
 diff --git a/src/video/cocoa/SDL_cocoawindow.m b/src/video/cocoa/SDL_cocoawindow.m
-index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631331011ed 100644
+index 0fee2fbfbe14c252b3b05733322cfbd02e0e6cea..c9390091973c920a7569503a3e23ca0a0f543f55 100644
 --- a/src/video/cocoa/SDL_cocoawindow.m
 +++ b/src/video/cocoa/SDL_cocoawindow.m
 @@ -34,6 +34,7 @@
@@ -283,7 +283,7 @@ index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631
  static NSUInteger GetWindowWindowedStyle(SDL_Window *window)
  {
      /* IF YOU CHANGE ANY FLAGS IN HERE, PLEASE READ
-@@ -1054,21 +1077,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
+@@ -1068,21 +1091,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
  - (void)updateIgnoreMouseState:(NSEvent *)theEvent
  {
      SDL_Window *window = _data.window;
@@ -309,7 +309,7 @@ index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631
      }
      _data.nswindow.ignoresMouseEvents = ignoresMouseEvents;
  }
-@@ -1771,6 +1785,7 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1790,6 +1804,7 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
  
      SDL_Mouse *mouse = SDL_GetMouse();
      int button;
@@ -317,7 +317,7 @@ index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631
  
      if (!mouse) {
          return;
-@@ -1784,27 +1799,8 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1803,27 +1818,8 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
          }
      }
  
@@ -347,7 +347,7 @@ index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631
  
      if (button == SDL_BUTTON_LEFT && [self processHitTest:theEvent]) {
          SDL_SendWindowEvent(_data.window, SDL_EVENT_WINDOW_HIT_TEST, 0, 0);
-@@ -1832,30 +1828,14 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1851,30 +1847,14 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
  
      SDL_Mouse *mouse = SDL_GetMouse();
      int button;
@@ -381,7 +381,7 @@ index 9dd5e74fd2d7ee1b12e3453639ddaab5af238ad5..496665676fc05f7dd7e84aa72622c631
  
      if (button == SDL_BUTTON_LEFT && [self processHitTest:theEvent]) {
          SDL_SendWindowEvent(_data.window, SDL_EVENT_WINDOW_HIT_TEST, 0, 0);
-@@ -1893,9 +1873,13 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1912,9 +1892,13 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
      }
  
      if (!Cocoa_GetMouseFocus()) {

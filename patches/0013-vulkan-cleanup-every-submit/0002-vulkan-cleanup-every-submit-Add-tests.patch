@@ -10,10 +10,10 @@ Subject: [PATCH] vulkan-cleanup-every-submit: Add tests
  create mode 100644 test/testgpucleanup.c
 
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index 6fd79863471c586edb085d4b66d9c882ee791840..ec82f0d7e3bab1d035149eeb69bbd099e66cc6e4 100644
+index abd0bae1f46f8606ddaf289b5259e492736dcf5f..2beab5ea56ac69a96d5ca69671a02b8f4c5531e6 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
-@@ -334,6 +334,7 @@ add_sdl_test_executable(testintersections SOURCES testintersections.c)
+@@ -335,6 +335,7 @@ add_sdl_test_executable(testintersections SOURCES testintersections.c)
  add_sdl_test_executable(testrelative SOURCES testrelative.c)
  add_sdl_test_executable(testhittesting SOURCES testhittesting.c)
  add_sdl_test_executable(testmousepassthrough SOURCES testmousepassthrough.c)

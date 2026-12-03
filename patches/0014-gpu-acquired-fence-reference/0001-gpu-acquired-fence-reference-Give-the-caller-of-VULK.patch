@@ -9,7 +9,7 @@ Subject: [PATCH] gpu-acquired-fence-reference: Give the caller of
  1 file changed, 28 insertions(+), 18 deletions(-)
 
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d83aef702b 100644
+index 0a1dd5087eb99fc32835da33ec143dc41f3b8d95..ba44e2a681920ef7bd39be417c4552260ffcd3e7 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -1080,7 +1080,6 @@ typedef struct VulkanCommandBuffer
@@ -29,7 +29,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
      commandBuffer->swapchainRequested = false;
      commandBuffer->isDefrag = 0;
  
-@@ -10579,7 +10576,8 @@ static void VULKAN_INTERNAL_CleanCommandBuffer(
+@@ -10581,7 +10578,8 @@ static void VULKAN_INTERNAL_CleanCommandBuffer(
      VulkanCommandBuffer *commandBuffer,
      bool cancel)
  {
@@ -39,7 +39,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
          VULKAN_ReleaseFence(
              (SDL_GPURenderer *)renderer,
              (SDL_GPUFence *)commandBuffer->inFlightFence);
-@@ -10770,17 +10768,6 @@ static bool VULKAN_Wait(
+@@ -10772,17 +10770,6 @@ static bool VULKAN_Wait(
      return true;
  }
  
@@ -57,7 +57,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
  static void VULKAN_INTERNAL_ReleaseCommandBuffer(VulkanCommandBuffer *vulkanCommandBuffer)
  {
      VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
-@@ -10797,8 +10784,9 @@ static void VULKAN_INTERNAL_ReleaseCommandBuffer(VulkanCommandBuffer *vulkanComm
+@@ -10799,8 +10786,9 @@ static void VULKAN_INTERNAL_ReleaseCommandBuffer(VulkanCommandBuffer *vulkanComm
      renderer->submittedCommandBufferCount += 1;
  }
  
@@ -69,7 +69,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
  {
      VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
      VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
-@@ -10988,6 +10976,13 @@ static bool VULKAN_Submit(
+@@ -10991,6 +10979,13 @@ static bool VULKAN_Submit(
  
      VULKAN_INTERNAL_PerformPendingDestroys(renderer);
  
@@ -83,7 +83,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
      // Mark command buffer as submitted
      VULKAN_INTERNAL_ReleaseCommandBuffer(vulkanCommandBuffer);
  
-@@ -10996,6 +10991,22 @@ static bool VULKAN_Submit(
+@@ -10999,6 +10994,22 @@ static bool VULKAN_Submit(
      return true;
  }
  
@@ -106,7 +106,7 @@ index 15d8743ca909f01aa095dc04828c189af4b0f68e..5a97bbd9f57a21a3105800a7862613d8
  static bool VULKAN_Cancel(
      SDL_GPUCommandBuffer *commandBuffer)
  {
-@@ -11015,7 +11026,6 @@ static bool VULKAN_Cancel(
+@@ -11018,7 +11029,6 @@ static bool VULKAN_Cancel(
          VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
      CHECK_VULKAN_ERROR_AND_RETURN(result, vkResetCommandBuffer, false);
  

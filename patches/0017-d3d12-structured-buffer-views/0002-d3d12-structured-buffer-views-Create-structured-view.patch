@@ -9,7 +9,7 @@ Subject: [PATCH] d3d12-structured-buffer-views: Create structured views of a
  1 file changed, 173 insertions(+), 21 deletions(-)
 
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index 42e39fd2e5cc3673afe76f2ac9d3d5ce66e7461c..ba842edf3de2d70f63a87e4d7c72aba26b1513ab 100644
+index 53d73391f6d7e19db1600fc5d39e6011ae5c8ca8..83b58e5d0430d818df2c8b8977de490c228f63e7 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -30,6 +30,7 @@
@@ -512,7 +512,7 @@ index 42e39fd2e5cc3673afe76f2ac9d3d5ce66e7461c..ba842edf3de2d70f63a87e4d7c72aba2
              D3D12_BUFFER_TYPE_DOWNLOAD,
              NULL);
  
-@@ -7740,19 +7893,18 @@ static SDL_GPUCommandBuffer *D3D12_AcquireCommandBuffer(
+@@ -7731,19 +7884,18 @@ static SDL_GPUCommandBuffer *D3D12_AcquireCommandBuffer(
      SDL_zeroa(commandBuffer->vertexSamplerTextureDescriptorHandles);
      SDL_zeroa(commandBuffer->vertexSamplerDescriptorHandles);
      SDL_zeroa(commandBuffer->vertexStorageTextureDescriptorHandles);

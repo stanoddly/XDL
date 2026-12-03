@@ -58,7 +58,7 @@ index af7afa4ab1a01b0b35fcb0966960fb60d493eca7..63a0f4ccb6675b464e1be7ccafa76a3c
  }
  #endif
 diff --git a/src/gpu/SDL_gpu.c b/src/gpu/SDL_gpu.c
-index b42740917c37b447017dbdd4e7856e8e42b28b31..0f5d3f12e027f2e6b9e55d44c5d8ed495d83774a 100644
+index 04b21f7ba4edaa0c253fad81d127003213c209f2..3f6cd025b63cbb882fb25c3d386cab4b39f55a2a 100644
 --- a/src/gpu/SDL_gpu.c
 +++ b/src/gpu/SDL_gpu.c
 @@ -20,6 +20,7 @@
@@ -90,10 +90,10 @@ index b42740917c37b447017dbdd4e7856e8e42b28b31..0f5d3f12e027f2e6b9e55d44c5d8ed49
      SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, name);
  }
 diff --git a/src/gpu/SDL_sysgpu.h b/src/gpu/SDL_sysgpu.h
-index e77d4a8c578f9552a64b297d7e420f564f4d7ec3..6c956263b54ca5dee83bcda0c02f19a7f1ee21e3 100644
+index f1803724ad223ea2c3d21af3dc93f7606ed1a67a..31c4d947903cbcc82a585afcaaa15e2b05f1753e 100644
 --- a/src/gpu/SDL_sysgpu.h
 +++ b/src/gpu/SDL_sysgpu.h
-@@ -1205,6 +1205,7 @@ extern SDL_GPUBootstrap VulkanDriver;
+@@ -1207,6 +1207,7 @@ extern SDL_GPUBootstrap VulkanDriver;
  extern SDL_GPUBootstrap D3D12Driver;
  extern SDL_GPUBootstrap MetalDriver;
  extern SDL_GPUBootstrap PrivateGPUDriver;

@@ -21,10 +21,10 @@ Subject: [PATCH] mouse-passthrough-events: Add the public API and shared event
  create mode 100644 include/XDL/XDL.h
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8ff836807771ee0a6fad1a60ce49c2823908d737..bc2f97f26eca8b00bf2477980f6fc8ca7a7034fb 100644
+index d7f6903bd8c27b262ace759d9af2ffe7e03753d2..ddfacd9dc3f9d3ff473fbf575656153d5ea4b30a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -4293,6 +4293,9 @@ if(SDL_INSTALL)
+@@ -4287,6 +4287,9 @@ if(SDL_INSTALL)
      install(FILES ${SDL3_INCLUDE_FILES}
        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/SDL3"
      )
@@ -184,10 +184,10 @@ index 78a896a5443fffac3b20231fc2c9b165acd7170d..29f1b579d7f462e83f04abec9f67bd15
  SDL_DYNAPI_PROC(bool,SDL_SetWindowFillDocument,(SDL_Window *a,bool b),(a,b),return)
 +SDL_DYNAPI_PROC(bool,XDL_SetWindowMousePassthroughEvents,(SDL_Window *a,bool b),(a,b),return)
 diff --git a/src/events/SDL_events.c b/src/events/SDL_events.c
-index 06f1053cf6eb9858b7fb1d16aeefd16b87384c43..a94f749fcd2118a80b946be9028f2365968d1767 100644
+index be573175259bb8b9c08d02c1f3d215cd9d0684b5..30adea3cb34fc834ec0cfa4e4a286fd114c2cce3 100644
 --- a/src/events/SDL_events.c
 +++ b/src/events/SDL_events.c
-@@ -1522,6 +1522,7 @@ static void SDL_PumpEventsInternal(bool push_sentinel)
+@@ -1525,6 +1525,7 @@ static void SDL_PumpEventsInternal(bool push_sentinel)
      if (_this) {
          _this->PumpEvents(_this);
      }
@@ -196,10 +196,10 @@ index 06f1053cf6eb9858b7fb1d16aeefd16b87384c43..a94f749fcd2118a80b946be9028f2365
  
      SDL_PumpEventMaintenance();
 diff --git a/src/events/SDL_mouse.c b/src/events/SDL_mouse.c
-index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2278d7f07 100644
+index 8e3dab3b3aa8f8225ba240e3e262feffaf285e75..71dce8a6bfc88363af39fee989f6e1d21b40f47b 100644
 --- a/src/events/SDL_mouse.c
 +++ b/src/events/SDL_mouse.c
-@@ -912,6 +912,7 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
+@@ -937,6 +937,7 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
      SDL_EventType type;
      Uint32 buttonstate;
      SDL_MouseInputSource *source;
@@ -207,7 +207,7 @@ index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2
  
      source = GetMouseInputSource(mouse, mouseID, down, button);
      if (!source) {
-@@ -919,6 +920,18 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
+@@ -944,6 +945,18 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
      }
      buttonstate = source->buttonstate;
  
@@ -226,7 +226,7 @@ index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2
      // SDL_HINT_MOUSE_TOUCH_EVENTS: controlling whether mouse events should generate synthetic touch events
      if (mouse->mouse_touch_events) {
          if (mouseID != SDL_TOUCH_MOUSEID && mouseID != SDL_PEN_MOUSEID && button == SDL_BUTTON_LEFT) {
-@@ -927,11 +940,11 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
+@@ -952,11 +965,11 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
              } else {
                  track_mouse_down = false;
              }
@@ -242,7 +242,7 @@ index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2
              }
          }
      }
-@@ -1031,6 +1044,137 @@ void SDL_SendMouseButton(Uint64 timestamp, SDL_Window *window, SDL_MouseID mouse
+@@ -1056,6 +1069,137 @@ void SDL_SendMouseButton(Uint64 timestamp, SDL_Window *window, SDL_MouseID mouse
      SDL_PrivateSendMouseButton(timestamp, window, mouseID, button, down, -1);
  }
  
@@ -380,7 +380,7 @@ index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2
  void SDL_SendMouseWheel(Uint64 timestamp, SDL_Window *window, SDL_MouseID mouseID, float x, float y, SDL_MouseWheelDirection direction)
  {
      SDL_Mouse *mouse = SDL_GetMouse();
-@@ -1439,7 +1583,8 @@ bool SDL_UpdateMouseCapture(bool force_release)
+@@ -1464,7 +1608,8 @@ bool SDL_UpdateMouseCapture(bool force_release)
  
      if (!force_release) {
          if (SDL_GetMessageBoxCount() == 0 &&
@@ -391,10 +391,10 @@ index eaf1f2cdfdfb03b3f1c761df65540c3b8641969b..9114c51cb47dbc8d37a8d5339e1c23d2
                  capture_window = mouse->focus;
              }
 diff --git a/src/events/SDL_mouse_c.h b/src/events/SDL_mouse_c.h
-index 36c458df4335d2551769b4361ecc950eefa1ab1c..a64f3e3a0132eebf29ba7f83f073f2026df88762 100644
+index 2252257ae5e39e7d446b81ac58ce00fa01d1e02d..6e3fdebfb23ffdc42a3e4b0f9da88cc65e8d0594 100644
 --- a/src/events/SDL_mouse_c.h
 +++ b/src/events/SDL_mouse_c.h
-@@ -158,6 +158,12 @@ typedef struct
+@@ -161,6 +161,12 @@ typedef struct
      bool capture_desired;
      SDL_Window *capture_window;
  
@@ -407,7 +407,7 @@ index 36c458df4335d2551769b4361ecc950eefa1ab1c..a64f3e3a0132eebf29ba7f83f073f202
      // Data for input source state
      int num_sources;
      SDL_MouseInputSource *sources;
-@@ -236,6 +242,27 @@ extern void SDL_ResetMouse(void);
+@@ -242,6 +248,27 @@ extern void SDL_ResetMouse(void);
  // Check if mouse position is within window or captured by window
  extern bool SDL_MousePositionInWindow(SDL_Window *window, float x, float y);
  
@@ -436,7 +436,7 @@ index 36c458df4335d2551769b4361ecc950eefa1ab1c..a64f3e3a0132eebf29ba7f83f073f202
  extern void SDL_QuitMouse(void);
  
 diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
-index 4cd1ee58a76179ecf85bc3af748bc44591810f7c..fcb59a952ab57751ccff6f561c49d103b8a9997e 100644
+index 7f4801a28ef558065b8a8a558203e356c7a6f681..32a1099f1dcf2d0e6ad29204b49ef11e76f34850 100644
 --- a/src/video/SDL_sysvideo.h
 +++ b/src/video/SDL_sysvideo.h
 @@ -108,6 +108,7 @@ struct SDL_Window
@@ -447,7 +447,7 @@ index 4cd1ee58a76179ecf85bc3af748bc44591810f7c..fcb59a952ab57751ccff6f561c49d103
  
      int safe_inset_left;
      int safe_inset_right;
-@@ -309,6 +310,7 @@ struct SDL_VideoDevice
+@@ -318,6 +319,7 @@ struct SDL_VideoDevice
      void (*DestroyWindowFramebuffer)(SDL_VideoDevice *_this, SDL_Window *window);
      void (*OnWindowEnter)(SDL_VideoDevice *_this, SDL_Window *window);
      bool (*UpdateWindowShape)(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *shape);
@@ -456,7 +456,7 @@ index 4cd1ee58a76179ecf85bc3af748bc44591810f7c..fcb59a952ab57751ccff6f561c49d103
      bool (*ApplyWindowProgress)(SDL_VideoDevice *_this, SDL_Window *window);
      bool (*SetWindowFocusable)(SDL_VideoDevice *_this, SDL_Window *window, bool focusable);
 diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
-index 8d8002fa90fc0b93b276936450bbe462eb8c425e..8eda34d880d3ad3909cabfaad993bcc7ef5af712 100644
+index 1e249930275e82e05611d303db165574c99eb56c..4b6ca95d178b4424967a9560113372fd2b0b14fa 100644
 --- a/src/video/SDL_video.c
 +++ b/src/video/SDL_video.c
 @@ -21,6 +21,8 @@
@@ -480,7 +480,7 @@ index 8d8002fa90fc0b93b276936450bbe462eb8c425e..8eda34d880d3ad3909cabfaad993bcc7
      SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_DESTROYED, 0, 0);
  
      SDL_DestroyWindowSurface(window);
-@@ -6207,6 +6214,27 @@ bool SDL_SetWindowShape(SDL_Window *window, SDL_Surface *shape)
+@@ -6211,6 +6218,27 @@ bool SDL_SetWindowShape(SDL_Window *window, SDL_Surface *shape)
      return true;
  }
  

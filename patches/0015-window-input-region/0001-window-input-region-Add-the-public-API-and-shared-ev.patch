@@ -126,10 +126,10 @@ index 29f1b579d7f462e83f04abec9f67bd15115651f2..849c7126032a3c3fa0c71edc663e0313
  SDL_DYNAPI_PROC(bool,XDL_SetWindowMousePassthroughEvents,(SDL_Window *a,bool b),(a,b),return)
 +SDL_DYNAPI_PROC(bool,XDL_SetWindowInputRegion,(SDL_Window *a,const SDL_Rect *b,int c),(a,b,c),return)
 diff --git a/src/events/SDL_mouse.c b/src/events/SDL_mouse.c
-index 9114c51cb47dbc8d37a8d5339e1c23d2278d7f07..fe4073bb3e0b132143d43f381ec5f479b0315165 100644
+index 71dce8a6bfc88363af39fee989f6e1d21b40f47b..6b87883fa771a44d3eb8030de9f4b10561b94e89 100644
 --- a/src/events/SDL_mouse.c
 +++ b/src/events/SDL_mouse.c
-@@ -1143,7 +1143,7 @@ void SDL_SendPassthroughMouseButton(Uint64 timestamp, SDL_PassthroughPointerCall
+@@ -1168,7 +1168,7 @@ void SDL_SendPassthroughMouseButton(Uint64 timestamp, SDL_PassthroughPointerCall
      SDL_SendMouseButton(timestamp, target, SDL_GLOBAL_MOUSE_ID, button, down);
  }
  
@@ -138,7 +138,7 @@ index 9114c51cb47dbc8d37a8d5339e1c23d2278d7f07..fe4073bb3e0b132143d43f381ec5f479
  {
      SDL_Mouse *mouse = SDL_GetMouse();
  
-@@ -1155,6 +1155,13 @@ void SDL_ForgetMousePassthroughWindow(SDL_Window *window)
+@@ -1180,6 +1180,13 @@ void SDL_ForgetMousePassthroughWindow(SDL_Window *window)
              mouse->forwarded_button_windows[button] = NULL;
          }
      }
@@ -152,7 +152,7 @@ index 9114c51cb47dbc8d37a8d5339e1c23d2278d7f07..fe4073bb3e0b132143d43f381ec5f479
      if (mouse->passthrough_window == window) {
          mouse->passthrough_window = NULL;
      }
-@@ -1175,6 +1182,41 @@ void SDL_UpdateMousePassthroughFocus(void)
+@@ -1200,6 +1207,41 @@ void SDL_UpdateMousePassthroughFocus(void)
      mouse->passthrough_window = NULL;
  }
  
@@ -195,10 +195,10 @@ index 9114c51cb47dbc8d37a8d5339e1c23d2278d7f07..fe4073bb3e0b132143d43f381ec5f479
  {
      SDL_Mouse *mouse = SDL_GetMouse();
 diff --git a/src/events/SDL_mouse_c.h b/src/events/SDL_mouse_c.h
-index a64f3e3a0132eebf29ba7f83f073f2026df88762..5a4dbf6e535c2317b5b5ecb090cae55a1bcca837 100644
+index 6e3fdebfb23ffdc42a3e4b0f9da88cc65e8d0594..1d9c85c7d56c7806129a8617127f8b455ce7d6ad 100644
 --- a/src/events/SDL_mouse_c.h
 +++ b/src/events/SDL_mouse_c.h
-@@ -158,7 +158,7 @@ typedef struct
+@@ -161,7 +161,7 @@ typedef struct
      bool capture_desired;
      SDL_Window *capture_window;
  
@@ -207,7 +207,7 @@ index a64f3e3a0132eebf29ba7f83f073f2026df88762..5a4dbf6e535c2317b5b5ecb090cae55a
      SDL_MouseButtonFlags forwarded_buttons;
      SDL_Window *forwarded_button_windows[SDL_BUTTON_X2 + 1];
      // The window that received the last mouse passthrough event.
-@@ -257,12 +257,19 @@ extern bool SDL_MousePassthroughKeepsFocus(SDL_Window *window, float x, float y)
+@@ -263,12 +263,19 @@ extern bool SDL_MousePassthroughKeepsFocus(SDL_Window *window, float x, float y)
  extern void SDL_SendPassthroughMouseMotion(Uint64 timestamp, SDL_PassthroughPointerCallback locate, void *userdata);
  extern void SDL_SendPassthroughMouseButton(Uint64 timestamp, SDL_PassthroughPointerCallback locate, void *userdata, Uint8 button, bool down);
  
@@ -228,7 +228,7 @@ index a64f3e3a0132eebf29ba7f83f073f2026df88762..5a4dbf6e535c2317b5b5ecb090cae55a
  extern void SDL_QuitMouse(void);
  
 diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
-index fcb59a952ab57751ccff6f561c49d103b8a9997e..3a2443f12790ba711f639aa496ddf4a7d01e1e81 100644
+index 32a1099f1dcf2d0e6ad29204b49ef11e76f34850..0c8c2601e47141b130db03aa383213db08c1b470 100644
 --- a/src/video/SDL_sysvideo.h
 +++ b/src/video/SDL_sysvideo.h
 @@ -109,6 +109,11 @@ struct SDL_Window
@@ -243,7 +243,7 @@ index fcb59a952ab57751ccff6f561c49d103b8a9997e..3a2443f12790ba711f639aa496ddf4a7
  
      int safe_inset_left;
      int safe_inset_right;
-@@ -311,6 +316,7 @@ struct SDL_VideoDevice
+@@ -320,6 +325,7 @@ struct SDL_VideoDevice
      void (*OnWindowEnter)(SDL_VideoDevice *_this, SDL_Window *window);
      bool (*UpdateWindowShape)(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *shape);
      bool (*SetWindowMousePassthroughEvents)(SDL_VideoDevice *_this, SDL_Window *window, bool enabled);
@@ -252,7 +252,7 @@ index fcb59a952ab57751ccff6f561c49d103b8a9997e..3a2443f12790ba711f639aa496ddf4a7
      bool (*ApplyWindowProgress)(SDL_VideoDevice *_this, SDL_Window *window);
      bool (*SetWindowFocusable)(SDL_VideoDevice *_this, SDL_Window *window, bool focusable);
 diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
-index 8eda34d880d3ad3909cabfaad993bcc7ef5af712..717e613faad5482b833a841841e15189e2f414b1 100644
+index 4b6ca95d178b4424967a9560113372fd2b0b14fa..eb2d7cd89508fd0d7c8b8fb725a756da873ce0ea 100644
 --- a/src/video/SDL_video.c
 +++ b/src/video/SDL_video.c
 @@ -2790,6 +2790,11 @@ bool SDL_RecreateWindow(SDL_Window *window, SDL_WindowFlags flags)
@@ -310,7 +310,7 @@ index 8eda34d880d3ad3909cabfaad993bcc7ef5af712..717e613faad5482b833a841841e15189
      SDL_DestroySurface(window->icon);
  
      // Unlink the window from its siblings.
-@@ -6184,6 +6204,10 @@ bool SDL_SetWindowShape(SDL_Window *window, SDL_Surface *shape)
+@@ -6188,6 +6208,10 @@ bool SDL_SetWindowShape(SDL_Window *window, SDL_Surface *shape)
  
      CHECK_WINDOW_MAGIC(window, false);
  
@@ -321,7 +321,7 @@ index 8eda34d880d3ad3909cabfaad993bcc7ef5af712..717e613faad5482b833a841841e15189
      if (!(window->flags & SDL_WINDOW_TRANSPARENT)) {
          return SDL_SetError("Window must be created with SDL_WINDOW_TRANSPARENT");
      }
-@@ -6224,6 +6248,9 @@ bool XDL_SetWindowMousePassthroughEvents(SDL_Window *window, bool enabled)
+@@ -6228,6 +6252,9 @@ bool XDL_SetWindowMousePassthroughEvents(SDL_Window *window, bool enabled)
      if (window->mouse_passthrough_events == enabled) {
          return true;
      }
@@ -331,7 +331,7 @@ index 8eda34d880d3ad3909cabfaad993bcc7ef5af712..717e613faad5482b833a841841e15189
      if (!_this->SetWindowMousePassthroughEvents(_this, window, enabled)) {
          return false;
      }
-@@ -6235,6 +6262,54 @@ bool XDL_SetWindowMousePassthroughEvents(SDL_Window *window, bool enabled)
+@@ -6239,6 +6266,54 @@ bool XDL_SetWindowMousePassthroughEvents(SDL_Window *window, bool enabled)
      return true;
  }
  

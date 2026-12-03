@@ -74,10 +74,10 @@ index bd444d28e287cb8d5b4d771904f15b8e6899bf3e..ff57ccf69c1cbdd0d97224ca58ed76be
  }
  #endif
 diff --git a/src/gpu/SDL_gpu.c b/src/gpu/SDL_gpu.c
-index 9d5bff6fc24f484c50ff6146767abe0949775f2b..736fdf2b89a29ecc5c0c98ab6dfcdf074759cf13 100644
+index 08b0396b0d01fcb549227b6b8298a44529f3f3c1..03100dca3a619cc7b795cc051599866babfb6fcf 100644
 --- a/src/gpu/SDL_gpu.c
 +++ b/src/gpu/SDL_gpu.c
-@@ -1401,10 +1401,17 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
+@@ -1402,10 +1402,17 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
  
      const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, NULL);
  
@@ -96,10 +96,10 @@ index 9d5bff6fc24f484c50ff6146767abe0949775f2b..736fdf2b89a29ecc5c0c98ab6dfcdf07
  }
  
 diff --git a/src/gpu/SDL_sysgpu.h b/src/gpu/SDL_sysgpu.h
-index 3957aeb8c11610dfb4799c24110844108b657243..3e3a67ef6a2f34999eada01667c799ee101e047e 100644
+index 1eaddda6d4d8049b9838333bb6b9dfc19bf39caa..11698e16952dc570f4faa417cfc52046359c61d8 100644
 --- a/src/gpu/SDL_sysgpu.h
 +++ b/src/gpu/SDL_sysgpu.h
-@@ -702,6 +702,7 @@ struct SDL_GPUDevice
+@@ -706,6 +706,7 @@ struct SDL_GPUDevice
          SDL_GPURenderer *driverData,
          SDL_GPUBufferUsageFlags usageFlags,
          Uint32 size,
@@ -108,7 +108,7 @@ index 3957aeb8c11610dfb4799c24110844108b657243..3e3a67ef6a2f34999eada01667c799ee
  
      SDL_GPUTransferBuffer *(*CreateTransferBuffer)(
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index 61e1b2397baf45396f192e493354209157fae216..42e39fd2e5cc3673afe76f2ac9d3d5ce66e7461c 100644
+index 6b53b55b367c40751e550ebe8cd6e7b98ba43cda..53d73391f6d7e19db1600fc5d39e6011ae5c8ca8 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -4051,6 +4051,7 @@ static SDL_GPUBuffer *D3D12_CreateBuffer(
@@ -132,7 +132,7 @@ index c42b2bce642550eab3a178710e451ef8c555d24c..3c8333ae34d1f7b41a891569f4bec238
  {
      @autoreleasepool {
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 5a97bbd9f57a21a3105800a7862613d83aef702b..b73225c515b674da169c4f94be646dead16e1f2e 100644
+index ba44e2a681920ef7bd39be417c4552260ffcd3e7..6e95339a197f627446454b75e136ecaf8494efba 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -7000,6 +7000,7 @@ static SDL_GPUBuffer *VULKAN_CreateBuffer(

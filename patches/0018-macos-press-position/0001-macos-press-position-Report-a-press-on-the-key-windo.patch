@@ -9,10 +9,10 @@ Subject: [PATCH] macos-press-position: Report a press on the key window at its
  1 file changed, 10 insertions(+)
 
 diff --git a/src/video/cocoa/SDL_cocoawindow.m b/src/video/cocoa/SDL_cocoawindow.m
-index ecd35cbd508b2f462e62713d6cc8f0998195d3c8..6081c0ee326b3f8c5dce9e5eeee2603ec3989b49 100644
+index 15b9f362ed8a47d5ead1f1613d826b9368db5d69..c14356e2502c8c60d79541f95d1774f283e6b9c6 100644
 --- a/src/video/cocoa/SDL_cocoawindow.m
 +++ b/src/video/cocoa/SDL_cocoawindow.m
-@@ -1767,6 +1767,16 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1786,6 +1786,16 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
      //  event for the background window, this just makes sure the button is reported at the
      //  correct position in its own event.
      if (focus && ([theEvent window] == ((__bridge SDL_CocoaWindowData *)focus->internal).nswindow)) {

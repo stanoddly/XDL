@@ -81,7 +81,7 @@ index e94f42abcef2b70f9f419c8fe306e02c555b8dc8..be001e149a54a553a59bae370f83afd3
  #ifdef SDL_USE_LIBDBUS
      device->ApplyWindowProgress = DBUS_ApplyWindowProgress;
 diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
-index 11877c97f3be55fbb620688f475295d140810465..76aed36c3fbc03f552219d1a4e58185972f549ae 100644
+index 218dc1b15dd3a22b8b56b1862abd7126a0c2d215..54584d4ccdf755134a3aabe4c5d5002946ea0645 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
 @@ -432,6 +432,10 @@ static void ConfigureWindowGeometry(SDL_Window *window)
@@ -175,10 +175,10 @@ index e195346a6fb56a393c6bf04d9832934505e5d812..42434f03bd2f43d71fea5a77dd2de008
  
  #undef SDL_X11_MODULE
 diff --git a/src/video/x11/SDL_x11video.c b/src/video/x11/SDL_x11video.c
-index 7e1d97467e7644843fb5183f00777e853f31b165..414180c0fa70dc22ae2e5f51e9860dad67b956ca 100644
+index 8b70219ad3f2c49cff569a2e552710ea01745595..17a86214710be35d4439fb8cc4b4ea0b203198dd 100644
 --- a/src/video/x11/SDL_x11video.c
 +++ b/src/video/x11/SDL_x11video.c
-@@ -191,6 +191,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
+@@ -205,6 +205,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
      device->AcceptDragAndDrop = X11_AcceptDragAndDrop;
      device->UpdateWindowShape = X11_UpdateWindowShape;
      device->SetWindowMousePassthroughEvents = X11_SetWindowMousePassthroughEvents;

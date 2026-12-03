@@ -167,10 +167,10 @@ index 909a3f9d7ef6b6b4c4f01c321f59152f8173c501..51fbbb7e64b6131ebacfb2186f0fe552
          device->SetWindowFocusable = Cocoa_SetWindowFocusable;
          device->SetWindowParent = Cocoa_SetWindowParent;
 diff --git a/src/video/cocoa/SDL_cocoawindow.h b/src/video/cocoa/SDL_cocoawindow.h
-index bc15a3bb345acc0958dae59bdc57e178e0336d74..fa32cec5421e85346f5857e1515a6adbbd15321c 100644
+index fa856cc6c8ddc191ec08e178d8d779a8eb402e07..b37f60156a14c0d9c0db2aa2d850c5352cba6bb1 100644
 --- a/src/video/cocoa/SDL_cocoawindow.h
 +++ b/src/video/cocoa/SDL_cocoawindow.h
-@@ -155,6 +155,8 @@ typedef enum
+@@ -156,6 +156,8 @@ typedef enum
  @property(nonatomic) bool pending_position;
  @property(nonatomic) bool border_toggled;
  @property(nonatomic) bool has_modal_dialog;
@@ -180,10 +180,10 @@ index bc15a3bb345acc0958dae59bdc57e178e0336d74..fa32cec5421e85346f5857e1515a6adb
  #ifdef SDL_VIDEO_OPENGL_EGL
  @property(nonatomic) EGLSurface egl_surface;
 diff --git a/src/video/cocoa/SDL_cocoawindow.m b/src/video/cocoa/SDL_cocoawindow.m
-index 496665676fc05f7dd7e84aa72622c631331011ed..ecd35cbd508b2f462e62713d6cc8f0998195d3c8 100644
+index c9390091973c920a7569503a3e23ca0a0f543f55..15b9f362ed8a47d5ead1f1613d826b9368db5d69 100644
 --- a/src/video/cocoa/SDL_cocoawindow.m
 +++ b/src/video/cocoa/SDL_cocoawindow.m
-@@ -1081,7 +1081,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
+@@ -1095,7 +1095,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
      NSRect windowRect = [[_data.nswindow contentView] frame];
      BOOL ignoresMouseEvents = NO;
  
@@ -197,7 +197,7 @@ index 496665676fc05f7dd7e84aa72622c631331011ed..ecd35cbd508b2f462e62713d6cc8f099
          ignoresMouseEvents = YES;
      }
      _data.nswindow.ignoresMouseEvents = ignoresMouseEvents;
-@@ -1928,6 +1933,14 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
+@@ -1947,6 +1952,14 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
          //}
      }
  
@@ -212,7 +212,7 @@ index 496665676fc05f7dd7e84aa72622c631331011ed..ecd35cbd508b2f462e62713d6cc8f099
      if (NSAppKitVersionNumber >= NSAppKitVersionNumber10_13_2) {
          // Mouse grab is taken care of by the confinement rect
      } else {
-@@ -3230,6 +3243,9 @@ void Cocoa_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+@@ -3249,6 +3262,9 @@ void Cocoa_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
      @autoreleasepool {
          SDL_CocoaWindowData *data = (SDL_CocoaWindowData *)CFBridgingRelease(window->internal);
  

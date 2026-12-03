@@ -9,10 +9,10 @@ Subject: [PATCH] webgpu-backend: Build on Emscripten
  2 files changed, 19 insertions(+), 1 deletion(-)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bc2f97f26eca8b00bf2477980f6fc8ca7a7034fb..f8d46a38dca6f588a00e41b4ca11c09abb8203f1 100644
+index ddfacd9dc3f9d3ff473fbf575656153d5ea4b30a..70cd1ce5a00f1359214c0071df7495033a8a6a41 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -3575,7 +3575,24 @@ if(SDL_GPU)
+@@ -3569,7 +3569,24 @@ if(SDL_GPU)
      set(SDL_GPU_METAL 1)
      set(HAVE_SDL_GPU TRUE)
    endif()

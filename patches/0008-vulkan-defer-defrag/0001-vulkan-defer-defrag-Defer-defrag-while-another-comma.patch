@@ -5,11 +5,11 @@ Subject: [PATCH] vulkan-defer-defrag: Defer defrag while another command
  buffer is open
 
 ---
- src/gpu/vulkan/SDL_gpu_vulkan.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ src/gpu/vulkan/SDL_gpu_vulkan.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
 
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index a7d8d57d7d3c3a7f6bcfa47ffc51d436b65e30ac..487832f7245ef13b9a5acf080af07b664f8155e3 100644
+index f4da635dfe12b488c7e5d7564005b07e0cf3cb8b..923aac3a273f8403a753eab0eaf80e76aaa8d426 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -1219,6 +1219,8 @@ struct VulkanRenderer
@@ -33,12 +33,13 @@ index a7d8d57d7d3c3a7f6bcfa47ffc51d436b65e30ac..487832f7245ef13b9a5acf080af07b66
      return (SDL_GPUCommandBuffer *)commandBuffer;
  }
  
-@@ -10814,7 +10821,15 @@ static bool VULKAN_Submit(
+@@ -10816,7 +10823,16 @@ static bool VULKAN_Submit(
              swapchainTextureSubresource);
      }
  
-+    /* Defrag leaves each moved texture's old image in a copy layout and moves
-+     * its bindings, so another open command buffer may still sample that image.
++    /* Defrag copies resources to new memory and points their containers at
++     * the copies. Another open command buffer still holds the old resources,
++     * so a write it records to one of them would be lost.
 +     * The lock stays held so that no command buffer is acquired until the
 +     * containers point at the new resources.
 +     */
@@ -49,7 +50,7 @@ index a7d8d57d7d3c3a7f6bcfa47ffc51d436b65e30ac..487832f7245ef13b9a5acf080af07b66
          renderer->allocationsToDefragCount > 0 &&
          !renderer->defragInProgress) {
          if (!VULKAN_INTERNAL_DefragmentMemory(renderer, vulkanCommandBuffer))
-@@ -10823,6 +10838,10 @@ static bool VULKAN_Submit(
+@@ -10825,6 +10841,10 @@ static bool VULKAN_Submit(
          }
      }
  
@@ -60,7 +61,7 @@ index a7d8d57d7d3c3a7f6bcfa47ffc51d436b65e30ac..487832f7245ef13b9a5acf080af07b66
      if (!VULKAN_INTERNAL_EndCommandBuffer(renderer, vulkanCommandBuffer)) {
          SDL_UnlockMutex(renderer->submitLock);
          return false;
-@@ -10965,6 +10984,10 @@ static bool VULKAN_Cancel(
+@@ -10967,6 +10987,10 @@ static bool VULKAN_Cancel(
      vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
      renderer = vulkanCommandBuffer->renderer;
  

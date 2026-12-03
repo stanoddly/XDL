@@ -7,14 +7,14 @@ Subject: [PATCH] d3d12-transparent-window: Add transparent Direct3D 12 window
 ---
  docs/README-windows.md                   |   8 +
  src/gpu/SDL_gpu.c                        |   4 -
- src/gpu/d3d12/SDL_gpu_d3d12.c            | 278 +++++++++++++++++++----
- src/render/direct3d12/SDL_render_d3d12.c | 118 ++++++++--
+ src/gpu/d3d12/SDL_gpu_d3d12.c            | 259 +++++++++++++++++++----
+ src/render/direct3d12/SDL_render_d3d12.c | 118 +++++++++--
  src/video/windows/SDL_windowsvideo.c     |  15 ++
  src/video/windows/SDL_windowsvideo.h     |   8 +
- src/video/windows/SDL_windowswindow.c    | 181 +++++++++++++++
+ src/video/windows/SDL_windowswindow.c    | 181 ++++++++++++++++
  src/video/windows/SDL_windowswindow.h    |   9 +
  test/testgpu_simple_clear.c              |   5 +-
- 9 files changed, 556 insertions(+), 70 deletions(-)
+ 9 files changed, 539 insertions(+), 68 deletions(-)
 
 diff --git a/docs/README-windows.md b/docs/README-windows.md
 index 1e6d464cbf9136b490d0d6e9559323ad91703576..131b5d8915c0be7507d5878683f371ab8c136c9c 100644
@@ -33,10 +33,10 @@ index 1e6d464cbf9136b490d0d6e9559323ad91703576..131b5d8915c0be7507d5878683f371ab
 +transparent Direct3D 12 windows. Applications must use premultiplied alpha when
 +rendering transparent Direct3D 12 content.
 diff --git a/src/gpu/SDL_gpu.c b/src/gpu/SDL_gpu.c
-index 95f0888134b174f78f492978f0c77c167400235b..b42740917c37b447017dbdd4e7856e8e42b28b31 100644
+index 9f6d74cca6ba3300ac3a13b49f06b0528e0152eb..04b21f7ba4edaa0c253fad81d127003213c209f2 100644
 --- a/src/gpu/SDL_gpu.c
 +++ b/src/gpu/SDL_gpu.c
-@@ -3242,10 +3242,6 @@ bool SDL_ClaimWindowForGPUDevice(
+@@ -3260,10 +3260,6 @@ bool SDL_ClaimWindowForGPUDevice(
          return SDL_InvalidParamError("window");
      }
  
@@ -48,7 +48,7 @@ index 95f0888134b174f78f492978f0c77c167400235b..b42740917c37b447017dbdd4e7856e8e
          device->driverData,
          window);
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b4974928249ba5e 100644
+index 632533838f5f0522604e727ab6dff268326f3a27..3bf25848710aa8f534b00fc04500404e1f486118 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -26,6 +26,9 @@
@@ -99,7 +99,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
  
          if (!(colorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) {
              return false;
-@@ -6921,15 +6934,36 @@ static bool D3D12_INTERNAL_InitializeSwapchainTexture(
+@@ -6921,15 +6934,21 @@ static bool D3D12_INTERNAL_InitializeSwapchainTexture(
      return true;
  }
  
@@ -112,21 +112,6 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      D3D12WindowData *windowData)
  {
 +    const Uint32 swapchainTextureCount = windowData->swapchainTextureCount;
-+    UINT width = 0;
-+    UINT height = 0;
-+
-+#ifdef SDL_VIDEO_DRIVER_WINDOWS
-+    if (windowData->composition) {
-+        int windowWidth;
-+        int windowHeight;
-+
-+        if (!SDL_GetWindowSizeInPixels(windowData->window, &windowWidth, &windowHeight)) {
-+            return false;
-+        }
-+        width = (UINT)SDL_max(windowWidth, 1);
-+        height = (UINT)SDL_max(windowHeight, 1);
-+    }
-+#endif
 +
      // Wait so we don't release in-flight views
      D3D12_Wait((SDL_GPURenderer *)renderer);
@@ -137,14 +122,21 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
          D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
              &windowData->textureContainers[i].activeTexture->srvHandle);
          D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
-@@ -6945,26 +6979,43 @@ static bool D3D12_INTERNAL_ResizeSwapchain(
+@@ -6944,29 +6963,52 @@ static bool D3D12_INTERNAL_ResizeSwapchain(
+     // Resize the swapchain
+     int width, height;
+     SDL_GetWindowSizeInPixels(windowData->window, &width, &height);
++#ifdef SDL_VIDEO_DRIVER_WINDOWS
++    if (windowData->composition) {
++        width = SDL_max(width, 1);
++        height = SDL_max(height, 1);
++    }
++#endif
      HRESULT res = IDXGISwapChain_ResizeBuffers(
          windowData->swapchain,
          0, // Keep buffer count the same
--        0, // use client window width
--        0, // use client window height
-+        width,
-+        height,
+         (UINT)width,
+         (UINT)height,
          DXGI_FORMAT_UNKNOWN, // Keep the old format
 -        renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
 -    CHECK_D3D12_ERROR_AND_RETURN("Could not resize swapchain buffers", false);
@@ -187,7 +179,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      CHECK_D3D12_ERROR_AND_RETURN("Failed to retrieve swapchain descriptor!", false);
  
      windowData->width = swapchainDesc.Width;
-@@ -6977,6 +7028,15 @@ static void D3D12_INTERNAL_DestroySwapchain(
+@@ -6979,6 +7021,15 @@ static void D3D12_INTERNAL_DestroySwapchain(
      D3D12Renderer *renderer,
      D3D12WindowData *windowData)
  {
@@ -203,7 +195,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      // Release views and clean up
      for (Uint32 i = 0; i < windowData->swapchainTextureCount; i += 1) {
          D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
-@@ -6990,6 +7050,10 @@ static void D3D12_INTERNAL_DestroySwapchain(
+@@ -6992,6 +7043,10 @@ static void D3D12_INTERNAL_DestroySwapchain(
          SDL_free(windowData->textureContainers[i].textures);
      }
  
@@ -214,7 +206,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      IDXGISwapChain_Release(windowData->swapchain);
      windowData->swapchain = NULL;
  }
-@@ -7005,9 +7069,14 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7007,9 +7062,14 @@ static bool D3D12_INTERNAL_CreateSwapchain(
      DXGI_SWAP_CHAIN_FULLSCREEN_DESC fullscreenDesc;
      DXGI_FORMAT swapchainFormat;
      IDXGIFactory1 *pParent;
@@ -231,18 +223,12 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
  
      // Get the DXGI handle
  #ifdef _WIN32
-@@ -7035,6 +7104,22 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7041,6 +7101,16 @@ static bool D3D12_INTERNAL_CreateSwapchain(
      swapchainDesc.Flags = 0;
      swapchainDesc.Stereo = 0;
  
 +#ifdef SDL_VIDEO_DRIVER_WINDOWS
 +    if (useComposition) {
-+        int width;
-+        int height;
-+
-+        if (!SDL_GetWindowSizeInPixels(windowData->window, &width, &height)) {
-+            return false;
-+        }
 +        swapchainDesc.Width = (UINT)SDL_max(width, 1);
 +        swapchainDesc.Height = (UINT)SDL_max(height, 1);
 +        swapchainDesc.Scaling = DXGI_SCALING_STRETCH;
@@ -254,7 +240,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      // Initialize the fullscreen descriptor (if needed)
      fullscreenDesc.RefreshRate.Numerator = 0;
      fullscreenDesc.RefreshRate.Denominator = 0;
-@@ -7042,7 +7127,11 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7048,7 +7118,11 @@ static bool D3D12_INTERNAL_CreateSwapchain(
      fullscreenDesc.Scaling = DXGI_MODE_SCALING_UNSPECIFIED;
      fullscreenDesc.Windowed = true;
  
@@ -267,7 +253,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
          swapchainDesc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
      } else {
          swapchainDesc.Flags = 0;
-@@ -7053,22 +7142,78 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7059,22 +7133,78 @@ static bool D3D12_INTERNAL_CreateSwapchain(
      }
  
      // Create the swapchain!
@@ -304,8 +290,8 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
 +            SDL_ClearError();
 +            compositionErrorSet = false;
 +            useComposition = false;
-+            swapchainDesc.Width = 0;
-+            swapchainDesc.Height = 0;
++            swapchainDesc.Width = (UINT)width;
++            swapchainDesc.Height = (UINT)height;
 +            swapchainDesc.Scaling = DXGI_SCALING_NONE;
 +            swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 +            swapchainDesc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
@@ -356,7 +342,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
  
      if (swapchainComposition != SDL_GPU_SWAPCHAINCOMPOSITION_SDR) {
          // Support already verified if we hit this block
-@@ -7084,34 +7229,47 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7090,34 +7220,47 @@ static bool D3D12_INTERNAL_CreateSwapchain(
       * will silently fail and doesn't even verify arguments or return errors.
       * See https://gamedev.net/forums/topic/634235-dxgidisabling-altenter/4999955/
       */
@@ -425,7 +411,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
  
      // Initialize the swapchain data
      windowData->swapchain = swapchain3;
-@@ -7149,6 +7307,22 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -7155,6 +7298,22 @@ static bool D3D12_INTERNAL_CreateSwapchain(
                  swapchainComposition,
                  i,
                  &windowData->textureContainers[i])) {
@@ -448,7 +434,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
              IDXGISwapChain3_Release(swapchain3);
              return false;
          }
-@@ -7165,6 +7339,12 @@ static bool D3D12_ClaimWindow(
+@@ -7171,6 +7330,12 @@ static bool D3D12_ClaimWindow(
      D3D12Renderer *renderer = (D3D12Renderer *)driverData;
      D3D12WindowData *windowData = D3D12_INTERNAL_FetchWindowData(window);
  
@@ -461,7 +447,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      if (windowData == NULL) {
          windowData = (D3D12WindowData *)SDL_calloc(1, sizeof(D3D12WindowData));
          if (!windowData) {
-@@ -7629,9 +7809,18 @@ static bool D3D12_INTERNAL_AcquireSwapchainTexture(
+@@ -7635,9 +7800,18 @@ static bool D3D12_INTERNAL_AcquireSwapchainTexture(
      }
  
      if (windowData->needsSwapchainRecreate) {
@@ -481,7 +467,7 @@ index b4986fb897992fcdcd6141d2cc5c801a4a47097d..c53afbe5d2080b1fb107417f7b497492
      }
  
      if (swapchainTextureWidth) {
-@@ -8117,6 +8306,7 @@ static bool D3D12_INTERNAL_Submit(
+@@ -8123,6 +8297,7 @@ static bool D3D12_INTERNAL_Submit(
  
          Uint32 presentFlags = 0;
          if (renderer->supportsTearing &&
@@ -715,10 +701,10 @@ index d743804b091bc796145e7ab4faeb38985b2f2034..a5f561094f542100f97a4847dd79fdf7
      /* HACK: make sure the SDL_Renderer references the SDL_Window data now, in
       * order to give init functions access to the underlying window handle:
 diff --git a/src/video/windows/SDL_windowsvideo.c b/src/video/windows/SDL_windowsvideo.c
-index da8fe28c8daa0d3774192674787d6b19d7a6254a..c0133e6190645f8bb1b4f885151da9b486b7c836 100644
+index 333e3acdf217f761033591da290fe6f28181a706..ee8ea67a4aef8b3d53fcfb8b46883377dc75264c 100644
 --- a/src/video/windows/SDL_windowsvideo.c
 +++ b/src/video/windows/SDL_windowsvideo.c
-@@ -216,6 +216,9 @@ static void WIN_DeleteDevice(SDL_VideoDevice *device)
+@@ -217,6 +217,9 @@ static void WIN_DeleteDevice(SDL_VideoDevice *device)
      if (data->dwmapiDLL) {
          SDL_UnloadObject(data->dwmapiDLL);
      }
@@ -728,7 +714,7 @@ index da8fe28c8daa0d3774192674787d6b19d7a6254a..c0133e6190645f8bb1b4f885151da9b4
  #endif
  #ifdef HAVE_DXGI_H
      if (data->pDXGIFactory) {
-@@ -300,6 +303,18 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -301,6 +304,18 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
      } else {
          SDL_ClearError();
      }
@@ -748,7 +734,7 @@ index da8fe28c8daa0d3774192674787d6b19d7a6254a..c0133e6190645f8bb1b4f885151da9b4
  
  #ifdef HAVE_DXGI_H
 diff --git a/src/video/windows/SDL_windowsvideo.h b/src/video/windows/SDL_windowsvideo.h
-index ffae0a8074fa3d9fbf02c0a5fa372ff405a88290..b3f4ad92bf7edf9bd0699d0d286a6a8963dcb14e 100644
+index f4e2d7c2dc4491438d784d89d67b4201f21ddcd0..f0912d76ce9c50e9b01116e49b6fbed58f6364d1 100644
 --- a/src/video/windows/SDL_windowsvideo.h
 +++ b/src/video/windows/SDL_windowsvideo.h
 @@ -510,6 +510,10 @@ typedef struct
