@@ -10,7 +10,7 @@ Subject: [PATCH] windows-hit-test-drag: Move a window dragged by its hit test
  2 files changed, 82 insertions(+)
 
 diff --git a/src/video/windows/SDL_windowsevents.c b/src/video/windows/SDL_windowsevents.c
-index 83894ed2198720c318cc9bda11ce19f90b435a92..9118bba685adb0f2074e83f1d47dce8c1d57a1e5 100644
+index e815a7e872e1b62864f9b9e0afb5aee99a2d4aae..735e7edaaf47662e58c44d610c464bf6dd824878 100644
 --- a/src/video/windows/SDL_windowsevents.c
 +++ b/src/video/windows/SDL_windowsevents.c
 @@ -1160,6 +1160,64 @@ static bool DispatchModalLoopMessageHook(HWND *hwnd, UINT *msg, WPARAM *wParam,

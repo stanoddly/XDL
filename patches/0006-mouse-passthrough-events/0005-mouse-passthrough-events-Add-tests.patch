@@ -11,10 +11,10 @@ Subject: [PATCH] mouse-passthrough-events: Add tests
  create mode 100644 test/testmousepassthrough.c
 
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index 19706bd2a228fc779606642db108853cab295669..6fd79863471c586edb085d4b66d9c882ee791840 100644
+index 2f2f7363f2bedd9af3310b78178b8f3d3e300c26..abd0bae1f46f8606ddaf289b5259e492736dcf5f 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
-@@ -333,6 +333,7 @@ add_sdl_test_executable(testatomic NONINTERACTIVE DISABLE_THREADS_ARGS "--no-thr
+@@ -334,6 +334,7 @@ add_sdl_test_executable(testatomic NONINTERACTIVE DISABLE_THREADS_ARGS "--no-thr
  add_sdl_test_executable(testintersections SOURCES testintersections.c)
  add_sdl_test_executable(testrelative SOURCES testrelative.c)
  add_sdl_test_executable(testhittesting SOURCES testhittesting.c)

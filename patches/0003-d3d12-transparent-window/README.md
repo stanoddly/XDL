@@ -12,3 +12,4 @@ On a Windows desktop, set `SDL_GPU_DRIVER=direct3d12` and run:
 
 - `testgpu_simple_clear --transparent`: the desktop shows through the cleared color.
 - `testgpu_simple_clear`: the window is opaque, and resizing it works.
+- Minimize and restore the window, with and without `--transparent`: it draws at its full size again.

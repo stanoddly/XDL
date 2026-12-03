@@ -166,7 +166,7 @@ index 2f31581cf14e7e2ca92bcbd54781fbab32bb7b49..e94f42abcef2b70f9f419c8fe306e02c
  #ifdef SDL_USE_LIBDBUS
      device->ApplyWindowProgress = DBUS_ApplyWindowProgress;
 diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
-index 56b9fc4e5294f0a045b0c9dbd986dae77ab692f1..11877c97f3be55fbb620688f475295d140810465 100644
+index db182b52e21f098029bf3a0139da89214d46c1a5..218dc1b15dd3a22b8b56b1862abd7126a0c2d215 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
 @@ -31,6 +31,7 @@

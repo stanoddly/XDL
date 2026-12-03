@@ -11,10 +11,10 @@ Subject: [PATCH] window-input-region: Add tests
  create mode 100644 test/testinputregion.c
 
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index ec82f0d7e3bab1d035149eeb69bbd099e66cc6e4..7c2988c6970c1833d13944d4349cd13a15adcf0b 100644
+index 2beab5ea56ac69a96d5ca69671a02b8f4c5531e6..08f7d58cae5260af669ba2b513418983558a79b3 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
-@@ -334,6 +334,7 @@ add_sdl_test_executable(testintersections SOURCES testintersections.c)
+@@ -335,6 +335,7 @@ add_sdl_test_executable(testintersections SOURCES testintersections.c)
  add_sdl_test_executable(testrelative SOURCES testrelative.c)
  add_sdl_test_executable(testhittesting SOURCES testhittesting.c)
  add_sdl_test_executable(testmousepassthrough SOURCES testmousepassthrough.c)

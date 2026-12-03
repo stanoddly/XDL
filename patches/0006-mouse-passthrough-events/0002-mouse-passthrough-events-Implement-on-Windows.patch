@@ -106,7 +106,7 @@ index e1014918b2a315f13dd21e886bb5152be62f1cb6..8e0e8a95ecb8238cdad66d67f840ccc0
        <Filter>video\windows</Filter>
      </ClCompile>
 diff --git a/src/video/windows/SDL_windowsevents.c b/src/video/windows/SDL_windowsevents.c
-index 84694bc77291f4a224afc13e0327d2221da90570..9bf8089394492b9b3d8c607ff754933d9b1bdcdd 100644
+index a7c45ee232eee721b3a66550803356f04825a9a3..8b2d34a0d61406d4deea17602fad5e2d5db9ba96 100644
 --- a/src/video/windows/SDL_windowsevents.c
 +++ b/src/video/windows/SDL_windowsevents.c
 @@ -23,6 +23,7 @@
@@ -180,7 +180,7 @@ index 84694bc77291f4a224afc13e0327d2221da90570..9bf8089394492b9b3d8c607ff754933d
              }
          }
  
-@@ -2671,6 +2672,11 @@ void WIN_PumpEvents(SDL_VideoDevice *_this)
+@@ -2669,6 +2670,11 @@ void WIN_PumpEvents(SDL_VideoDevice *_this)
      }
  
  #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
@@ -703,7 +703,7 @@ index 494a09c5a6cd7a519c106dda12886173d197a3e3..6bbfb58143b624ae51b85d5f1e79ed38
  }
  
 diff --git a/src/video/windows/SDL_windowsvideo.c b/src/video/windows/SDL_windowsvideo.c
-index c0133e6190645f8bb1b4f885151da9b486b7c836..e0775b080b626569690c9422bbf0513bb9a06aff 100644
+index ee8ea67a4aef8b3d53fcfb8b46883377dc75264c..5e37f0bc327043db06ebea7d7a7682bbe54876cf 100644
 --- a/src/video/windows/SDL_windowsvideo.c
 +++ b/src/video/windows/SDL_windowsvideo.c
 @@ -31,6 +31,7 @@
@@ -714,7 +714,7 @@ index c0133e6190645f8bb1b4f885151da9b486b7c836..e0775b080b626569690c9422bbf0513b
  #include "SDL_windowsframebuffer.h"
  #include "SDL_windowsmessagebox.h"
  #include "SDL_windowsrawinput.h"
-@@ -270,6 +271,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -271,6 +272,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
          data->EnableNonClientDpiScaling = (BOOL (WINAPI *)(HWND))SDL_LoadFunction(data->userDLL, "EnableNonClientDpiScaling");
          data->AdjustWindowRectExForDpi = (BOOL (WINAPI *)(LPRECT, DWORD, BOOL, DWORD, UINT))SDL_LoadFunction(data->userDLL, "AdjustWindowRectExForDpi");
          data->GetDpiForWindow = (UINT (WINAPI *)(HWND))SDL_LoadFunction(data->userDLL, "GetDpiForWindow");
@@ -722,7 +722,7 @@ index c0133e6190645f8bb1b4f885151da9b486b7c836..e0775b080b626569690c9422bbf0513b
          data->AreDpiAwarenessContextsEqual = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "AreDpiAwarenessContextsEqual");
          data->IsValidDpiAwarenessContext = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "IsValidDpiAwarenessContext");
          data->GetDisplayConfigBufferSizes = (LONG (WINAPI *)(UINT32,UINT32 *,UINT32 *))SDL_LoadFunction(data->userDLL, "GetDisplayConfigBufferSizes");
-@@ -389,6 +391,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -391,6 +393,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
      device->ShowWindowSystemMenu = WIN_ShowWindowSystemMenu;
      device->SetWindowFocusable = WIN_SetWindowFocusable;
      device->UpdateWindowShape = WIN_UpdateWindowShape;
@@ -731,7 +731,7 @@ index c0133e6190645f8bb1b4f885151da9b486b7c836..e0775b080b626569690c9422bbf0513b
  
  #ifdef SDL_VIDEO_OPENGL_WGL
 diff --git a/src/video/windows/SDL_windowsvideo.h b/src/video/windows/SDL_windowsvideo.h
-index b3f4ad92bf7edf9bd0699d0d286a6a8963dcb14e..083286a9802cb019b6f040ac84b3c2d4c9865a9e 100644
+index f0912d76ce9c50e9b01116e49b6fbed58f6364d1..59ebe6b8a37c13dd931a5cee5687e08e9c8cd23a 100644
 --- a/src/video/windows/SDL_windowsvideo.h
 +++ b/src/video/windows/SDL_windowsvideo.h
 @@ -574,6 +574,7 @@ struct SDL_VideoData

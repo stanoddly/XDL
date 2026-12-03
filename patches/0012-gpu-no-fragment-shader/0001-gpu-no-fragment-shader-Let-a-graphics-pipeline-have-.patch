@@ -27,10 +27,10 @@ index b3e9a89540a1aff30fefc1b14b2ff9e6a83d69ee..ec63466c5bfadb03020be019aa0e5430
      SDL_GPUPrimitiveType primitive_type;            /**< The primitive topology of the graphics pipeline. */
      SDL_GPURasterizerState rasterizer_state;        /**< The rasterizer state of the graphics pipeline. */
 diff --git a/src/gpu/SDL_gpu.c b/src/gpu/SDL_gpu.c
-index 7959aacefbed76eeb8c631a1a65f706fc01f798f..9d5bff6fc24f484c50ff6146767abe0949775f2b 100644
+index d3fc4069b71a77d8aae172a03bb826d0ccaf8884..08b0396b0d01fcb549227b6b8298a44529f3f3c1 100644
 --- a/src/gpu/SDL_gpu.c
 +++ b/src/gpu/SDL_gpu.c
-@@ -1050,8 +1050,8 @@ SDL_GPUGraphicsPipeline *SDL_CreateGPUGraphicsPipeline(
+@@ -1046,8 +1046,8 @@ SDL_GPUGraphicsPipeline *SDL_CreateGPUGraphicsPipeline(
              SDL_assert_release(!"Vertex shader cannot be NULL!");
              return NULL;
          }
@@ -42,7 +42,7 @@ index 7959aacefbed76eeb8c631a1a65f706fc01f798f..9d5bff6fc24f484c50ff6146767abe09
          }
          if (graphicsPipelineCreateInfo->target_info.num_color_targets > 0 && graphicsPipelineCreateInfo->target_info.color_target_descriptions == NULL) {
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index 1a3a0c28fefe19f760cdc6fb97b98752b8e23483..cb1617a4fb5829670750cf36eefc178f1242965b 100644
+index 9e540ce57bb58e8d185539e571365e88e51f436c..be0f47be2a229927fcd6203a5ca1704aba65c9f1 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -3220,11 +3220,18 @@ static SDL_GPUGraphicsPipeline *D3D12_CreateGraphicsPipeline(
@@ -105,7 +105,7 @@ index eaf292243ab976ebe6572a7883eec39cfc0af122..c42b2bce642550eab3a178710e451ef8
      }
  }
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 597ad76bace0e5359e6c3f7f2fc00fee7983ebcd..7c11bdffd47a2109799a87a2a7cf74341e99a9fc 100644
+index c75ee0b6c6e23a3e84f0c945368c88287f57f8f6..a1b80b9d199a8f8b7e4e2583a225c79d7c50d3ef 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -3249,7 +3249,9 @@ static void VULKAN_INTERNAL_DestroyGraphicsPipeline(

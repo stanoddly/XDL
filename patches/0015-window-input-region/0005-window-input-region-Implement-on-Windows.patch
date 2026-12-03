@@ -107,7 +107,7 @@ index f54a549f4cf7275774155f5140549a13167d93d8..d0489122beeda75193b42d9a7151bdb4
        <Filter>video\windows</Filter>
      </ClCompile>
 diff --git a/src/video/windows/SDL_windowsevents.c b/src/video/windows/SDL_windowsevents.c
-index 9bf8089394492b9b3d8c607ff754933d9b1bdcdd..83894ed2198720c318cc9bda11ce19f90b435a92 100644
+index 8b2d34a0d61406d4deea17602fad5e2d5db9ba96..e815a7e872e1b62864f9b9e0afb5aee99a2d4aae 100644
 --- a/src/video/windows/SDL_windowsevents.c
 +++ b/src/video/windows/SDL_windowsevents.c
 @@ -24,6 +24,7 @@
@@ -118,7 +118,7 @@ index 9bf8089394492b9b3d8c607ff754933d9b1bdcdd..83894ed2198720c318cc9bda11ce19f9
  #include "../../events/SDL_events_c.h"
  #include "../../events/SDL_touch_c.h"
  #include "../../events/scancodes_windows.h"
-@@ -1853,6 +1854,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1851,6 +1852,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_HIDDEN, 0, 0);
          }
  
@@ -130,7 +130,7 @@ index 9bf8089394492b9b3d8c607ff754933d9b1bdcdd..83894ed2198720c318cc9bda11ce19f9
          // When the window is minimized it's resized to the dock icon size, ignore this
          if (iconic) {
              break;
-@@ -2445,6 +2451,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2443,6 +2449,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              RECT *const suggestedRect = (RECT *)lParam;
              int w, h;
  
@@ -142,7 +142,7 @@ index 9bf8089394492b9b3d8c607ff754933d9b1bdcdd..83894ed2198720c318cc9bda11ce19f9
  #ifdef HIGHDPI_DEBUG
              SDL_Log("WM_DPICHANGED: to %d\tsuggested rect: (%d, %d), (%dx%d)", newDPI,
                      suggestedRect->left, suggestedRect->top, suggestedRect->right - suggestedRect->left, suggestedRect->bottom - suggestedRect->top);
-@@ -2676,6 +2687,8 @@ void WIN_PumpEvents(SDL_VideoDevice *_this)
+@@ -2674,6 +2685,8 @@ void WIN_PumpEvents(SDL_VideoDevice *_this)
         then get its native and passthrough input slightly out of order, for example a quick release and press across the border in one pump.
         A window that lets all input through gets no native mouse input, so it is not affected. */
      WIN_PumpMousePassthroughEvents(_this);
@@ -749,7 +749,7 @@ index 926cda04144424640103f76275b6a787d1506dce..80ec62d9914c814e4304bc264891cfab
  
  #endif // SDL_windowsshape_h_
 diff --git a/src/video/windows/SDL_windowsvideo.c b/src/video/windows/SDL_windowsvideo.c
-index e0775b080b626569690c9422bbf0513bb9a06aff..514b1ba39989d0d1d37dc1d8a7008311e33b9024 100644
+index 5e37f0bc327043db06ebea7d7a7682bbe54876cf..a773ca4bad9e7b959158130ca4924fabe6df286c 100644
 --- a/src/video/windows/SDL_windowsvideo.c
 +++ b/src/video/windows/SDL_windowsvideo.c
 @@ -32,6 +32,7 @@
@@ -760,7 +760,7 @@ index e0775b080b626569690c9422bbf0513bb9a06aff..514b1ba39989d0d1d37dc1d8a7008311
  #include "SDL_windowsframebuffer.h"
  #include "SDL_windowsmessagebox.h"
  #include "SDL_windowsrawinput.h"
-@@ -272,6 +273,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -273,6 +274,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
          data->AdjustWindowRectExForDpi = (BOOL (WINAPI *)(LPRECT, DWORD, BOOL, DWORD, UINT))SDL_LoadFunction(data->userDLL, "AdjustWindowRectExForDpi");
          data->GetDpiForWindow = (UINT (WINAPI *)(HWND))SDL_LoadFunction(data->userDLL, "GetDpiForWindow");
          data->PhysicalToLogicalPointForPerMonitorDPI = (BOOL (WINAPI *)(HWND, LPPOINT))SDL_LoadFunction(data->userDLL, "PhysicalToLogicalPointForPerMonitorDPI");
@@ -768,7 +768,7 @@ index e0775b080b626569690c9422bbf0513bb9a06aff..514b1ba39989d0d1d37dc1d8a7008311
          data->AreDpiAwarenessContextsEqual = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "AreDpiAwarenessContextsEqual");
          data->IsValidDpiAwarenessContext = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "IsValidDpiAwarenessContext");
          data->GetDisplayConfigBufferSizes = (LONG (WINAPI *)(UINT32,UINT32 *,UINT32 *))SDL_LoadFunction(data->userDLL, "GetDisplayConfigBufferSizes");
-@@ -301,6 +303,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -302,6 +304,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
          data->DwmFlush = (HRESULT (WINAPI *)(void))SDL_LoadFunction(data->dwmapiDLL, "DwmFlush");
          data->DwmEnableBlurBehindWindow = (HRESULT (WINAPI *)(HWND hwnd, const DWM_BLURBEHIND *pBlurBehind))SDL_LoadFunction(data->dwmapiDLL, "DwmEnableBlurBehindWindow");
          data->DwmSetWindowAttribute = (HRESULT (WINAPI *)(HWND hwnd, DWORD dwAttribute, LPCVOID pvAttribute, DWORD cbAttribute))SDL_LoadFunction(data->dwmapiDLL, "DwmSetWindowAttribute");
@@ -776,7 +776,7 @@ index e0775b080b626569690c9422bbf0513bb9a06aff..514b1ba39989d0d1d37dc1d8a7008311
          /* *INDENT-ON* */ // clang-format on
      } else {
          SDL_ClearError();
-@@ -392,6 +395,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
+@@ -394,6 +397,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
      device->SetWindowFocusable = WIN_SetWindowFocusable;
      device->UpdateWindowShape = WIN_UpdateWindowShape;
      device->SetWindowMousePassthroughEvents = WIN_SetWindowMousePassthroughEvents;
@@ -785,7 +785,7 @@ index e0775b080b626569690c9422bbf0513bb9a06aff..514b1ba39989d0d1d37dc1d8a7008311
  
  #ifdef SDL_VIDEO_OPENGL_WGL
 diff --git a/src/video/windows/SDL_windowsvideo.h b/src/video/windows/SDL_windowsvideo.h
-index 083286a9802cb019b6f040ac84b3c2d4c9865a9e..ef1f56da0b85cf5d34154f1c54504c4a11a39fa3 100644
+index 59ebe6b8a37c13dd931a5cee5687e08e9c8cd23a..7dc5463ea7e9086524adf2496f50cfb9860a76b3 100644
 --- a/src/video/windows/SDL_windowsvideo.h
 +++ b/src/video/windows/SDL_windowsvideo.h
 @@ -550,6 +550,7 @@ struct SDL_VideoData
