@@ -10,7 +10,7 @@ Subject: [PATCH] library-name: Build the library as XDL3_mixer
  3 files changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index a0910c7028b3004d9c476749db9dbe2fcc5c8d32..663a67d8e4cf6193c569ebb1d77b93dec53a9fc6 100644
+index b26ebc9c9bbaee81f2c2cc383316e7783d7d8505..7d56b7b1f4ba2ce5b607a6ece5300650be07ebc4 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -281,7 +281,7 @@ if(WIN32 AND BUILD_SHARED_LIBS)
@@ -45,15 +45,15 @@ index 16a503e1693efbea0d21e0eae39ad1b747934539..3a2f15026c86397cf04ed7dd1901b625
  Libs.private: @PC_LIBS@
  Cflags: -I${includedir}
 diff --git a/src/version.rc b/src/version.rc
-index 910e5ac36e1ae87b3efbb734beb89841c292c2c5..905eb170b3a321cea87a04a1da79a4be0fa0c70a 100644
+index d8f3e6e2ff9911b2329eb20c7d9f2370f7321e02..571b8b488f6dd43509894a6f920c9350263bca55 100644
 --- a/src/version.rc
 +++ b/src/version.rc
 @@ -26,7 +26,7 @@ BEGIN
-             VALUE "FileVersion", "3, 2, 4, 0\0"
+             VALUE "FileVersion", "3, 2, 6, 0\0"
              VALUE "InternalName", "SDL_mixer\0"
              VALUE "LegalCopyright", "Copyright (C) 2026 Sam Lantinga\0"
 -            VALUE "OriginalFilename", "SDL3_mixer.dll\0"
 +            VALUE "OriginalFilename", "XDL3_mixer.dll\0"
              VALUE "ProductName", "Simple DirectMedia Layer\0"
-             VALUE "ProductVersion", "3, 2, 4, 0\0"
+             VALUE "ProductVersion", "3, 2, 6, 0\0"
          END
