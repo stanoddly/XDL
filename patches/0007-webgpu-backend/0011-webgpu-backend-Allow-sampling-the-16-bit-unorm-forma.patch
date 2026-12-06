@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 17:47:47 +0100
+Subject: [PATCH] webgpu-backend: Allow sampling the 16-bit unorm formats with
+ texture-formats-tier1
+
+---
+ src/gpu/webgpu/SDL_gpu_webgpu.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
+index f0f9ab39d39c3b722af639c794ddb5f792e812ae..e7c9c0e0948b0cf3540172fa7ceb030fc0b2e796 100644
+--- a/src/gpu/webgpu/SDL_gpu_webgpu.c
++++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
+@@ -6558,12 +6558,12 @@ static bool WEBGPU_SupportsTextureFormat(SDL_GPURenderer *driverData, SDL_GPUTex
+     case SDL_GPU_TEXTUREFORMAT_ASTC_12x10_FLOAT:
+     case SDL_GPU_TEXTUREFORMAT_ASTC_12x12_FLOAT:
+         return false;
++    case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM:
++        return !hasDepthUsage && !hasReadWriteStorageUsage && !hasSamplerUsage && wgpuDeviceHasFeature(renderer->device, WGPUFeatureName_TextureFormatsTier1);
++    // WebGPU has the 16-bit unorm and snorm formats only with texture-formats-tier1.
+     case SDL_GPU_TEXTUREFORMAT_R16_UNORM:
+     case SDL_GPU_TEXTUREFORMAT_R16G16_UNORM:
+     case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM:
+-    case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM:
+-        return !hasDepthUsage && !hasReadWriteStorageUsage && !hasSamplerUsage && wgpuDeviceHasFeature(renderer->device, WGPUFeatureName_TextureFormatsTier1);
+-    // WebGPU has r16snorm, rg16snorm and rgba16snorm only with texture-formats-tier1.
+     case SDL_GPU_TEXTUREFORMAT_R16_SNORM:
+     case SDL_GPU_TEXTUREFORMAT_R16G16_SNORM:
+     case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM:

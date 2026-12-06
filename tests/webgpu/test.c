@@ -770,6 +770,7 @@ static bool SampleUnfilterableTextures(SDL_GPUDevice *device, bool float32_filte
         "    return vec4f(value, textureSample(fragment_texture, fragment_sampler, vec2f(0.5)).g, 0.0, 1.0);\n"
         "}\n";
     static const float triangle[6] = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
+    static const Uint16 r16_unorm_texel = 32768;
     static const Sint16 r16_snorm_texel = 16384;
     static const char d16_error[] = "@group(2) @binding(1) needs a nearest, non-comparison sampler for depth16unorm at @binding(0)";
 
@@ -786,11 +787,12 @@ static bool SampleUnfilterableTextures(SDL_GPUDevice *device, bool float32_filte
         return false;
     }
 
-    // Without texture-formats-tier1 the backend reports the 16-bit snorm formats as unsupported.
-    bool r16_snorm_supported = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_R16_SNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    SDL_GPUTexture *r16_snorm = r16_snorm_supported ? CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R16_SNORM, &r16_snorm_texel, sizeof(r16_snorm_texel)) : NULL;
-    if (r16_snorm_supported && !r16_snorm) {
-        return SDL_SetError("Creating the R16_SNORM texture failed: %s", SDL_GetError());
+    // The caller has checked that the 16-bit norm formats are supported exactly when the device has texture-formats-tier1.
+    bool r16_norm_supported = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_R16_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    SDL_GPUTexture *r16_unorm = r16_norm_supported ? CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R16_UNORM, &r16_unorm_texel, sizeof(r16_unorm_texel)) : NULL;
+    SDL_GPUTexture *r16_snorm = r16_norm_supported ? CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R16_SNORM, &r16_snorm_texel, sizeof(r16_snorm_texel)) : NULL;
+    if (r16_norm_supported && (!r16_unorm || !r16_snorm)) {
+        return SDL_SetError("Creating the 16-bit norm textures failed: %s", SDL_GetError());
     }
 
     SDL_GPUTextureSamplerBinding rgba8_linear = { .texture = resources.rgba8, .sampler = resources.linear };
@@ -821,10 +823,14 @@ static bool SampleUnfilterableTextures(SDL_GPUDevice *device, bool float32_filte
         // An unfilterable texture in the vertex stage must not change the fragment stage's bindings.
         { { .pipeline = vertex_stage_pipeline, .vertex_bindings = { d16_nearest }, .num_vertex_bindings = 1, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 }, 128, 128 },
         { { .pipeline = stack_state_pipeline, .vertex_buffer = vertex_buffer }, 0, 255 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = r16_unorm, .sampler = resources.nearest } }, .num_fragment_bindings = 1 }, 128, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = r16_unorm, .sampler = resources.linear } }, .num_fragment_bindings = 1,
+            .expected_error = "@group(2) @binding(1) needs a nearest, non-comparison sampler for r16unorm at @binding(0)" },
+          -1, -1 },
         { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = r16_snorm, .sampler = resources.nearest } }, .num_fragment_bindings = 1 }, 128, -1 },
     };
-    // The R16_SNORM case is last, so it can be left out.
-    Uint32 count = SDL_arraysize(cases) - (r16_snorm_supported ? 0 : 1);
+    // The 16-bit norm cases are last, so they can be left out.
+    Uint32 count = SDL_arraysize(cases) - (r16_norm_supported ? 0 : 3);
 
     TestDraw draws[SDL_arraysize(cases)];
     for (Uint32 i = 0; i < count; i++) {
@@ -839,8 +845,11 @@ static bool SampleUnfilterableTextures(SDL_GPUDevice *device, bool float32_filte
             return false;
         }
     }
-    SDL_Log("Sampled unfilterable textures in %u draws (32-bit float filterable: %s, R16_SNORM: %s)", count, float32_filterable ? "yes" : "no", r16_snorm_supported ? "sampled" : "unsupported");
+    SDL_Log("Sampled unfilterable textures in %u draws (32-bit float filterable: %s, R16_UNORM and R16_SNORM: %s)", count, float32_filterable ? "yes" : "no", r16_norm_supported ? "sampled" : "unsupported");
 
+    if (r16_unorm) {
+        SDL_ReleaseGPUTexture(device, r16_unorm);
+    }
     if (r16_snorm) {
         SDL_ReleaseGPUTexture(device, r16_snorm);
     }
@@ -1526,8 +1535,9 @@ EM_JS(bool, AreFeaturesHidden, (void), {
     return !!globalThis.xdlHiddenFeatures;
 });
 
+// SDL_CreateGPUDevice requests a high-performance adapter unless it is asked for low power, so this asks for the same one.
 EM_ASYNC_JS(bool, AdapterHasFeature, (const char *name), {
-    const adapter = await navigator.gpu.requestAdapter();
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     return !!adapter && adapter.features.has(UTF8ToString(name));
 });
 
@@ -1916,17 +1926,18 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
 
     bool features_hidden = AreFeaturesHidden();
     bool float32_filterable = AdapterHasFeature("float32-filterable");
+    bool texture_formats_tier1 = AdapterHasFeature("texture-formats-tier1");
     SDL_Log("Feature mode: %s", features_hidden ? "float32-filterable and the texture-formats tiers hidden" : "all adapter features");
-    if (features_hidden) {
-        static const SDL_GPUTextureFormat snorm16_formats[] = { SDL_GPU_TEXTUREFORMAT_R16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM };
-        for (int i = 0; i < SDL_arraysize(snorm16_formats); i++) {
-            if (SDL_GPUTextureSupportsFormat(state->device, snorm16_formats[i], SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
-                SDL_Log("16-bit snorm format %d is reported as supported without texture-formats-tier1", snorm16_formats[i]);
-                return SDL_APP_FAILURE;
-            }
-        }
-        if (float32_filterable) {
-            SDL_Log("float32-filterable is still visible");
+    if (features_hidden && (float32_filterable || texture_formats_tier1)) {
+        SDL_Log("float32-filterable or texture-formats-tier1 is still visible");
+        return SDL_APP_FAILURE;
+    }
+    // The backend requests texture-formats-tier1 whenever the adapter has it, and samples the 16-bit norm formats only with it.
+    static const SDL_GPUTextureFormat norm16_formats[] = { SDL_GPU_TEXTUREFORMAT_R16_UNORM, SDL_GPU_TEXTUREFORMAT_R16G16_UNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM,
+                                                           SDL_GPU_TEXTUREFORMAT_R16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM };
+    for (int i = 0; i < SDL_arraysize(norm16_formats); i++) {
+        if (SDL_GPUTextureSupportsFormat(state->device, norm16_formats[i], SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) != texture_formats_tier1) {
+            SDL_Log("16-bit norm format %d is reported as %s with texture-formats-tier1 %s", norm16_formats[i], texture_formats_tier1 ? "unsupported" : "supported", texture_formats_tier1 ? "present" : "absent");
             return SDL_APP_FAILURE;
         }
     }

@@ -176,7 +176,7 @@ index c75ee0b6c6e23a3e84f0c945368c88287f57f8f6..a1b80b9d199a8f8b7e4e2583a225c79d
      vkPipelineCreateInfo.pVertexInputState = &vertexInputStateCreateInfo;
      vkPipelineCreateInfo.pInputAssemblyState = &inputAssemblyStateCreateInfo;
 diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
-index 9427a2a6619c06f25b59c32cc3a1000d5277510e..89782b45d54da4fbff58f8614bc0809f5248cb0e 100644
+index 691c080a30861bc09bb2027cf6b6c9882182461c..4280687e0015bf90649dcf17bbba58472aed58f9 100644
 --- a/src/gpu/webgpu/SDL_gpu_webgpu.c
 +++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
 @@ -3944,13 +3944,13 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
