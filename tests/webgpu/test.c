@@ -81,6 +81,11 @@ static int CountLiveLayouts(void)
     return EM_ASM_INT({ return Object.values(WebGPU.Internals.jsObjects).filter(o => o instanceof GPUBindGroupLayout || o instanceof GPUPipelineLayout).length; });
 }
 
+static int CountLivePipelines(void)
+{
+    return EM_ASM_INT({ return Object.values(WebGPU.Internals.jsObjects).filter(o => o instanceof GPURenderPipeline || o instanceof GPUComputePipeline).length; });
+}
+
 static int CountLiveResources(void)
 {
     return EM_ASM_INT({
@@ -372,10 +377,10 @@ static SDL_GPUShader *CreateShader(SDL_GPUDevice *device, const char *code, SDL_
     return SDL_CreateGPUShader(device, &info);
 }
 
-static SDL_GPUGraphicsPipeline *CreatePipeline(SDL_GPUDevice *device, const char *vertex_code, Uint32 vertex_samplers, const char *fragment_code)
+static SDL_GPUGraphicsPipeline *CreatePipeline(SDL_GPUDevice *device, const char *vertex_code, Uint32 vertex_samplers, const char *fragment_code, Uint32 fragment_samplers)
 {
     SDL_GPUShader *vertex_shader = CreateShader(device, vertex_code, SDL_GPU_SHADERSTAGE_VERTEX, vertex_samplers);
-    SDL_GPUShader *fragment_shader = CreateShader(device, fragment_code, SDL_GPU_SHADERSTAGE_FRAGMENT, 1);
+    SDL_GPUShader *fragment_shader = CreateShader(device, fragment_code, SDL_GPU_SHADERSTAGE_FRAGMENT, fragment_samplers);
     if (!vertex_shader || !fragment_shader) {
         return NULL;
     }
@@ -393,30 +398,223 @@ static SDL_GPUGraphicsPipeline *CreatePipeline(SDL_GPUDevice *device, const char
     return pipeline;
 }
 
-// Draws once with each pipeline in one submission and binds the same texture and sampler before each draw.
-static bool DrawWithPipelines(SDL_GPUDevice *device, SDL_GPUGraphicsPipeline *const *pipelines, int count, bool bind_vertex, SDL_GPUTexture *target, const SDL_GPUTextureSamplerBinding *binding)
+// Uploads data to the start of buffer and waits for the upload.
+static bool UploadToBuffer(SDL_GPUDevice *device, SDL_GPUBuffer *buffer, const void *data, Uint32 size)
 {
+    SDL_GPUTransferBufferCreateInfo transfer_info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = size };
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &transfer_info);
+    if (!transfer) {
+        return SDL_SetError("SDL_CreateGPUTransferBuffer: %s", SDL_GetError());
+    }
+    void *mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    if (!mapped) {
+        return SDL_SetError("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
+    }
+    SDL_memcpy(mapped, data, size);
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+
     SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
-    if (!cmd) {
-        return SDL_SetError("SDL_AcquireGPUCommandBuffer: %s", SDL_GetError());
-    }
-    SDL_GPUColorTargetInfo color_target = { .texture = target, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE };
-    SDL_GPURenderPass *render_pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, NULL);
-    for (int i = 0; i < count; i++) {
-        SDL_BindGPUGraphicsPipeline(render_pass, pipelines[i]);
-        if (bind_vertex) {
-            SDL_BindGPUVertexSamplers(render_pass, 0, binding, 1);
-        }
-        SDL_BindGPUFragmentSamplers(render_pass, 0, binding, 1);
-        SDL_DrawGPUPrimitives(render_pass, 3, 1, 0, 0);
-    }
-    SDL_EndGPURenderPass(render_pass);
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_UploadToGPUBuffer(copy_pass, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer }, &(SDL_GPUBufferRegion){ .buffer = buffer, .size = size }, false);
+    SDL_EndGPUCopyPass(copy_pass);
     if (!SDL_SubmitGPUCommandBuffer(cmd)) {
         return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
     }
     SDL_WaitForGPUIdle(device);
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
     return true;
 }
+
+static SDL_GPUBuffer *CreateBufferWithData(SDL_GPUDevice *device, SDL_GPUBufferUsageFlags usage, const void *data, Uint32 size)
+{
+    SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(device, &(SDL_GPUBufferCreateInfo){ .usage = usage, .size = size });
+    if (!buffer || !UploadToBuffer(device, buffer, data, size)) {
+        return NULL;
+    }
+    return buffer;
+}
+
+// A 1x1 texture with sampler usage. With texel NULL it is a D16_UNORM texture cleared to depth 0.5, otherwise it holds the uploaded texel.
+static SDL_GPUTexture *CreateSampledTexture(SDL_GPUDevice *device, SDL_GPUTextureFormat format, const void *texel, Uint32 texel_size)
+{
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = format,
+        // WebGPU allows a depth format only with depth usage.
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | (texel ? 0 : SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET),
+        .width = 1,
+        .height = 1,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    SDL_GPUTexture *texture = SDL_CreateGPUTexture(device, &info);
+    if (!texture) {
+        return NULL;
+    }
+
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUTransferBuffer *transfer = NULL;
+    if (texel) {
+        // SDL asserts on a transfer buffer smaller than 4 bytes, which a 16-bit texel is.
+        SDL_GPUTransferBufferCreateInfo transfer_info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = SDL_max(texel_size, 4) };
+        transfer = SDL_CreateGPUTransferBuffer(device, &transfer_info);
+        void *mapped = transfer ? SDL_MapGPUTransferBuffer(device, transfer, false) : NULL;
+        if (!mapped) {
+            return NULL;
+        }
+        SDL_memcpy(mapped, texel, texel_size);
+        SDL_UnmapGPUTransferBuffer(device, transfer);
+        SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+        SDL_UploadToGPUTexture(copy_pass, &(SDL_GPUTextureTransferInfo){ .transfer_buffer = transfer }, &(SDL_GPUTextureRegion){ .texture = texture, .w = 1, .h = 1, .d = 1 }, false);
+        SDL_EndGPUCopyPass(copy_pass);
+    } else {
+        SDL_GPUDepthStencilTargetInfo depth_target = { .texture = texture, .clear_depth = 0.5f, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE };
+        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, NULL, 0, &depth_target));
+    }
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return NULL;
+    }
+    SDL_WaitForGPUIdle(device);
+    if (transfer) {
+        SDL_ReleaseGPUTransferBuffer(device, transfer);
+    }
+    return texture;
+}
+
+typedef enum DrawCall
+{
+    DRAW_PRIMITIVES,
+    DRAW_INDEXED_PRIMITIVES,
+    DRAW_PRIMITIVES_INDIRECT,
+    DRAW_INDEXED_PRIMITIVES_INDIRECT,
+} DrawCall;
+
+typedef struct TestDraw
+{
+    SDL_GPUGraphicsPipeline *pipeline;
+    SDL_GPUTextureSamplerBinding vertex_bindings[2];
+    Uint32 num_vertex_bindings;
+    SDL_GPUTextureSamplerBinding fragment_bindings[2];
+    Uint32 num_fragment_bindings;
+    SDL_GPUBuffer *vertex_buffer;
+    DrawCall call;
+    // NULL when the draw must run. Otherwise the draw must be skipped with an error that contains this text.
+    const char *expected_error;
+} TestDraw;
+
+// Records each draw into its own pixel of a count x 1 RGBA8 target cleared to 0, in one render pass, and downloads the pixels.
+// Draws a fullscreen triangle of 3 vertices in any of the four ways, with indices 0, 1, 2 for the indexed ones.
+static bool RunDraws(SDL_GPUDevice *device, const TestDraw *draws, Uint32 count, Uint8 *out_pixels)
+{
+    static const Uint16 indices[4] = { 0, 1, 2, 0 };
+    Uint32 indirect[9] = { 0 };
+    *(SDL_GPUIndirectDrawCommand *)&indirect[0] = (SDL_GPUIndirectDrawCommand){ .num_vertices = 3, .num_instances = 1 };
+    *(SDL_GPUIndexedIndirectDrawCommand *)&indirect[4] = (SDL_GPUIndexedIndirectDrawCommand){ .num_indices = 3, .num_instances = 1 };
+
+    SDL_GPUTextureCreateInfo target_info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = count,
+        .height = 1,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    SDL_GPUTexture *target = SDL_CreateGPUTexture(device, &target_info);
+    SDL_GPUBuffer *index_buffer = CreateBufferWithData(device, SDL_GPU_BUFFERUSAGE_INDEX, indices, sizeof(indices));
+    SDL_GPUBuffer *indirect_buffer = CreateBufferWithData(device, SDL_GPU_BUFFERUSAGE_INDIRECT, indirect, sizeof(indirect));
+    SDL_GPUTransferBufferCreateInfo transfer_info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = count * 4 };
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &transfer_info);
+    if (!target || !index_buffer || !indirect_buffer || !transfer) {
+        return SDL_SetError("Creating the draw resources failed: %s", SDL_GetError());
+    }
+
+    char failure[256] = "";
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUColorTargetInfo color_target = { .texture = target, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE };
+    SDL_GPURenderPass *render_pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, NULL);
+    for (Uint32 i = 0; i < count; i++) {
+        const TestDraw *draw = &draws[i];
+        SDL_SetGPUViewport(render_pass, &(SDL_GPUViewport){ .x = (float)i, .y = 0.0f, .w = 1.0f, .h = 1.0f, .min_depth = 0.0f, .max_depth = 1.0f });
+        SDL_BindGPUGraphicsPipeline(render_pass, draw->pipeline);
+        if (draw->vertex_buffer) {
+            SDL_BindGPUVertexBuffers(render_pass, 0, &(SDL_GPUBufferBinding){ .buffer = draw->vertex_buffer }, 1);
+        }
+        if (draw->call == DRAW_INDEXED_PRIMITIVES || draw->call == DRAW_INDEXED_PRIMITIVES_INDIRECT) {
+            SDL_BindGPUIndexBuffer(render_pass, &(SDL_GPUBufferBinding){ .buffer = index_buffer }, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        }
+        if (draw->num_vertex_bindings > 0) {
+            SDL_BindGPUVertexSamplers(render_pass, 0, draw->vertex_bindings, draw->num_vertex_bindings);
+        }
+        if (draw->num_fragment_bindings > 0) {
+            SDL_BindGPUFragmentSamplers(render_pass, 0, draw->fragment_bindings, draw->num_fragment_bindings);
+        }
+
+        // SDL keeps the last error, so a draw is judged only by the error it sets itself.
+        SDL_ClearError();
+        switch (draw->call) {
+        case DRAW_PRIMITIVES:
+            SDL_DrawGPUPrimitives(render_pass, 3, 1, 0, 0);
+            break;
+        case DRAW_INDEXED_PRIMITIVES:
+            SDL_DrawGPUIndexedPrimitives(render_pass, 3, 1, 0, 0, 0);
+            break;
+        case DRAW_PRIMITIVES_INDIRECT:
+            SDL_DrawGPUPrimitivesIndirect(render_pass, indirect_buffer, 0, 1);
+            break;
+        case DRAW_INDEXED_PRIMITIVES_INDIRECT:
+            SDL_DrawGPUIndexedPrimitivesIndirect(render_pass, indirect_buffer, 16, 1);
+            break;
+        }
+        const char *error = SDL_GetError();
+        bool as_expected = draw->expected_error ? SDL_strstr(error, draw->expected_error) != NULL : error[0] == '\0';
+        if (!as_expected && failure[0] == '\0') {
+            SDL_snprintf(failure, sizeof(failure), "Draw %u set the error \"%s\" instead of \"%s\"", i, error, draw->expected_error ? draw->expected_error : "");
+        }
+    }
+    SDL_EndGPURenderPass(render_pass);
+
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUTexture(copy_pass, &(SDL_GPUTextureRegion){ .texture = target, .w = count, .h = 1, .d = 1 }, &(SDL_GPUTextureTransferInfo){ .transfer_buffer = transfer });
+    SDL_EndGPUCopyPass(copy_pass);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+
+    const Uint8 *mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    if (!mapped) {
+        return SDL_SetError("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
+    }
+    SDL_memcpy(out_pixels, mapped, count * 4);
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    SDL_ReleaseGPUBuffer(device, indirect_buffer);
+    SDL_ReleaseGPUBuffer(device, index_buffer);
+    SDL_ReleaseGPUTexture(device, target);
+    if (failure[0] != '\0') {
+        return SDL_SetError("%s", failure);
+    }
+    return true;
+}
+
+// Checks one channel of the pixels from RunDraws: 0 is red, 1 green. A negative expected value stands for a skipped draw, whose pixel stays 0.
+static bool CheckChannel(const Uint8 *pixels, Uint32 draw, int channel, int expected)
+{
+    int actual = pixels[draw * 4 + channel];
+    int wanted = expected < 0 ? 0 : expected;
+    // 0.5 in D16_UNORM and 0.75 in R32_FLOAT land between two 8-bit values.
+    if (SDL_abs(actual - wanted) > 1) {
+        return SDL_SetError("Draw %u wrote %d to channel %d instead of %d", draw, actual, channel, wanted);
+    }
+    return true;
+}
+
+#define FULLSCREEN_VERTEX_CODE \
+    "@vertex fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {\n" \
+    "    return vec4f(vec2f(f32(index & 1u), f32(index >> 1u)) * 4.0 - 1.0, 0.0, 1.0);\n" \
+    "}\n"
 
 #define SAMPLING_FRAGMENT_CODE \
     "@group(2) @binding(0) var fragment_texture: texture_2d<f32>;\n" \
@@ -425,60 +623,392 @@ static bool DrawWithPipelines(SDL_GPUDevice *device, SDL_GPUGraphicsPipeline *co
     "    return textureSample(fragment_texture, fragment_sampler, vec2f(0.5));\n" \
     "}\n"
 
-// Bind groups for the same texture and sampler must follow the layout of each pipeline and stage.
+// The textures and samplers the sampling tests bind.
+typedef struct SamplingResources
+{
+    SDL_GPUTexture *rgba8;
+    SDL_GPUTexture *d16;
+    SDL_GPUTexture *r32f;
+    SDL_GPUSampler *nearest;
+    SDL_GPUSampler *linear;
+    SDL_GPUSampler *comparison;
+} SamplingResources;
+
+// RGBA8 holds (255, 128, 64, 255), D16 depth 0.5 and R32F 0.75. The comparison sampler is nearest.
+static bool CreateSamplingResources(SDL_GPUDevice *device, SamplingResources *resources)
+{
+    static const Uint8 rgba8_texel[4] = { 255, 128, 64, 255 };
+    static const float r32f_texel = 0.75f;
+    resources->rgba8 = CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, rgba8_texel, sizeof(rgba8_texel));
+    resources->d16 = CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_D16_UNORM, NULL, 0);
+    resources->r32f = CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, &r32f_texel, sizeof(r32f_texel));
+    resources->nearest = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ 0 });
+    resources->linear = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ .min_filter = SDL_GPU_FILTER_LINEAR, .mag_filter = SDL_GPU_FILTER_LINEAR, .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR });
+    resources->comparison = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ .compare_op = SDL_GPU_COMPAREOP_LESS, .enable_compare = true });
+    if (!resources->rgba8 || !resources->d16 || !resources->r32f || !resources->nearest || !resources->linear || !resources->comparison) {
+        return SDL_SetError("Creating the sampling resources failed: %s", SDL_GetError());
+    }
+    return true;
+}
+
+static void ReleaseSamplingResources(SDL_GPUDevice *device, SamplingResources *resources)
+{
+    SDL_ReleaseGPUSampler(device, resources->comparison);
+    SDL_ReleaseGPUSampler(device, resources->linear);
+    SDL_ReleaseGPUSampler(device, resources->nearest);
+    SDL_ReleaseGPUTexture(device, resources->r32f);
+    SDL_ReleaseGPUTexture(device, resources->d16);
+    SDL_ReleaseGPUTexture(device, resources->rgba8);
+}
+
+// Bind groups for the same texture and sampler must follow the layout of each pipeline variant and stage.
+// One pipeline samples RGBA8 with a linear sampler, then D16 with a nearest one in the same pass. Its texture binding is unfilterable
+// only for D16, and the linear sampler would fail if it were unfilterable for RGBA8 too. Then one pipeline samples in both stages.
 static bool DrawWithSharedSamplers(SDL_GPUDevice *device)
 {
-    static const char vertex_code[] =
-        "@vertex fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {\n"
-        "    return vec4f(vec2f(f32(index & 1u), f32(index >> 1u)) * 4.0 - 1.0, 0.0, 1.0);\n"
-        "}\n";
     static const char sampling_vertex_code[] =
         "@group(0) @binding(0) var vertex_texture: texture_2d<f32>;\n"
         "@group(0) @binding(1) var vertex_sampler: sampler;\n"
         "@vertex fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {\n"
         "    let uv = vec2f(f32(index & 1u), f32(index >> 1u));\n"
-        "    return vec4f(uv * 4.0 - 1.0, textureSampleLevel(vertex_texture, vertex_sampler, uv, 0.0).r, 1.0);\n"
+        "    return vec4f(uv * 4.0 - 1.0, textureSampleLevel(vertex_texture, vertex_sampler, uv, 0.0).r * 0.5, 1.0);\n"
         "}\n";
-    // The directive makes the fragment texture unfilterable, so this layout differs from the plain one only in its sample type.
-    static const char unfilterable_fragment_code[] = "// SDLGPU_ForceAllowSamplingForTexture(2, 0)\n" SAMPLING_FRAGMENT_CODE;
 
-    SDL_GPUGraphicsPipeline *fragment_pipelines[2] = {
-        CreatePipeline(device, vertex_code, 0, SAMPLING_FRAGMENT_CODE),
-        CreatePipeline(device, vertex_code, 0, unfilterable_fragment_code),
-    };
-    SDL_GPUGraphicsPipeline *both_stages_pipeline = CreatePipeline(device, sampling_vertex_code, 1, SAMPLING_FRAGMENT_CODE);
-    if (!fragment_pipelines[0] || !fragment_pipelines[1] || !both_stages_pipeline) {
+    SamplingResources resources = { 0 };
+    SDL_GPUGraphicsPipeline *fragment_pipeline = CreatePipeline(device, FULLSCREEN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE, 1);
+    SDL_GPUGraphicsPipeline *both_stages_pipeline = CreatePipeline(device, sampling_vertex_code, 1, SAMPLING_FRAGMENT_CODE, 1);
+    if (!fragment_pipeline || !both_stages_pipeline) {
         return SDL_SetError("Creating the pipelines failed: %s", SDL_GetError());
     }
-
-    SDL_GPUTextureCreateInfo texture_info = {
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
-        .width = 4,
-        .height = 4,
-        .layer_count_or_depth = 1,
-        .num_levels = 1,
-    };
-    SDL_GPUTexture *source = SDL_CreateGPUTexture(device, &texture_info);
-    SDL_GPUTexture *target = SDL_CreateGPUTexture(device, &texture_info);
-    SDL_GPUSampler *sampler = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ 0 });
-    if (!source || !target || !sampler) {
-        return SDL_SetError("Creating the draw resources failed: %s", SDL_GetError());
-    }
-
-    // Two pipelines whose fragment layouts differ, then one pipeline whose vertex and fragment layouts differ in visibility.
-    SDL_GPUTextureSamplerBinding binding = { .texture = source, .sampler = sampler };
-    if (!DrawWithPipelines(device, fragment_pipelines, 2, false, target, &binding) || !DrawWithPipelines(device, &both_stages_pipeline, 1, true, target, &binding)) {
+    if (!CreateSamplingResources(device, &resources)) {
         return false;
     }
 
-    SDL_ReleaseGPUSampler(device, sampler);
-    SDL_ReleaseGPUTexture(device, target);
-    SDL_ReleaseGPUTexture(device, source);
+    SDL_GPUTextureSamplerBinding rgba8_linear = { .texture = resources.rgba8, .sampler = resources.linear };
+    TestDraw draws[] = {
+        { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 },
+        { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = resources.d16, .sampler = resources.nearest } }, .num_fragment_bindings = 1 },
+        { .pipeline = both_stages_pipeline, .vertex_bindings = { rgba8_linear }, .num_vertex_bindings = 1, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 },
+    };
+    Uint8 pixels[SDL_arraysize(draws) * 4];
+    if (!RunDraws(device, draws, SDL_arraysize(draws), pixels) || !CheckChannel(pixels, 0, 0, 255) || !CheckChannel(pixels, 1, 0, 128) || !CheckChannel(pixels, 2, 0, 255)) {
+        return false;
+    }
+
+    ReleaseSamplingResources(device, &resources);
     SDL_ReleaseGPUGraphicsPipeline(device, both_stages_pipeline);
-    SDL_ReleaseGPUGraphicsPipeline(device, fragment_pipelines[1]);
-    SDL_ReleaseGPUGraphicsPipeline(device, fragment_pipelines[0]);
+    SDL_ReleaseGPUGraphicsPipeline(device, fragment_pipeline);
+    return true;
+}
+
+// Creates a pipeline from vertex input and blend state on this function's stack, and releases its shaders before returning.
+// The backend creates the WebGPU pipeline only at the first draw, so it must have copied all of it.
+static SDL_GPUGraphicsPipeline *CreatePipelineFromStackState(SDL_GPUDevice *device)
+{
+    static const char vertex_code[] =
+        "@vertex fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {\n"
+        "    return vec4f(position, 0.0, 1.0);\n"
+        "}\n";
+    static const char fragment_code[] = "@fragment fn main() -> @location(0) vec4f { return vec4f(0.0, 1.0, 0.0, 1.0); }\n";
+    SDL_GPUShader *vertex_shader = CreateShader(device, vertex_code, SDL_GPU_SHADERSTAGE_VERTEX, 0);
+    SDL_GPUShader *fragment_shader = CreateShader(device, fragment_code, SDL_GPU_SHADERSTAGE_FRAGMENT, 0);
+    if (!vertex_shader || !fragment_shader) {
+        return NULL;
+    }
+
+    SDL_GPUVertexBufferDescription buffer_description = { .slot = 0, .pitch = 2 * sizeof(float), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX };
+    SDL_GPUVertexAttribute attribute = { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = 0 };
+    SDL_GPUColorTargetDescription color_target_description = {
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .blend_state = {
+            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+            .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+            .color_blend_op = SDL_GPU_BLENDOP_ADD,
+            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+            .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+            .enable_blend = true,
+        },
+    };
+    SDL_GPUGraphicsPipelineCreateInfo info = {
+        .vertex_shader = vertex_shader,
+        .fragment_shader = fragment_shader,
+        .vertex_input_state = { .vertex_buffer_descriptions = &buffer_description, .num_vertex_buffers = 1, .vertex_attributes = &attribute, .num_vertex_attributes = 1 },
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .target_info = { .color_target_descriptions = &color_target_description, .num_color_targets = 1 },
+    };
+    SDL_GPUGraphicsPipeline *pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
+    SDL_ReleaseGPUShader(device, vertex_shader);
+    SDL_ReleaseGPUShader(device, fragment_shader);
+    return pipeline;
+}
+
+// A texture_*<f32> binding takes its sample type from the bound texture. An unfilterable texture needs a sampler that neither filters nor compares,
+// or the draw is skipped with an error. A skipped draw must not invalidate the commands after it, so each is followed by a draw that must run.
+static bool SampleUnfilterableTextures(SDL_GPUDevice *device, bool float32_filterable)
+{
+    static const char two_slot_fragment_code[] =
+        "@group(2) @binding(0) var first_texture: texture_2d<f32>;\n"
+        "@group(2) @binding(1) var first_sampler: sampler;\n"
+        "@group(2) @binding(2) var second_texture: texture_2d<f32>;\n"
+        "@group(2) @binding(3) var second_sampler: sampler;\n"
+        "@fragment fn main() -> @location(0) vec4f {\n"
+        "    return vec4f(textureSample(first_texture, first_sampler, vec2f(0.5)).r, textureSample(second_texture, second_sampler, vec2f(0.5)).r, 0.0, 1.0);\n"
+        "}\n";
+    static const char vertex_stage_vertex_code[] =
+        "struct Output { @builtin(position) position: vec4f, @location(0) value: f32 }\n"
+        "@group(0) @binding(0) var vertex_texture: texture_2d<f32>;\n"
+        "@group(0) @binding(1) var vertex_sampler: sampler;\n"
+        "@vertex fn main(@builtin(vertex_index) index: u32) -> Output {\n"
+        "    let uv = vec2f(f32(index & 1u), f32(index >> 1u));\n"
+        "    return Output(vec4f(uv * 4.0 - 1.0, 0.0, 1.0), textureSampleLevel(vertex_texture, vertex_sampler, vec2f(0.5), 0.0).r);\n"
+        "}\n";
+    static const char vertex_stage_fragment_code[] =
+        "@group(2) @binding(0) var fragment_texture: texture_2d<f32>;\n"
+        "@group(2) @binding(1) var fragment_sampler: sampler;\n"
+        "@fragment fn main(@location(0) value: f32) -> @location(0) vec4f {\n"
+        "    return vec4f(value, textureSample(fragment_texture, fragment_sampler, vec2f(0.5)).g, 0.0, 1.0);\n"
+        "}\n";
+    static const float triangle[6] = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
+    static const Sint16 r16_snorm_texel = 16384;
+    static const char d16_error[] = "@group(2) @binding(1) needs a nearest, non-comparison sampler for depth16unorm at @binding(0)";
+
+    SamplingResources resources = { 0 };
+    SDL_GPUGraphicsPipeline *fragment_pipeline = CreatePipeline(device, FULLSCREEN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE, 1);
+    SDL_GPUGraphicsPipeline *two_slot_pipeline = CreatePipeline(device, FULLSCREEN_VERTEX_CODE, 0, two_slot_fragment_code, 2);
+    SDL_GPUGraphicsPipeline *vertex_stage_pipeline = CreatePipeline(device, vertex_stage_vertex_code, 1, vertex_stage_fragment_code, 1);
+    SDL_GPUGraphicsPipeline *stack_state_pipeline = CreatePipelineFromStackState(device);
+    SDL_GPUBuffer *vertex_buffer = CreateBufferWithData(device, SDL_GPU_BUFFERUSAGE_VERTEX, triangle, sizeof(triangle));
+    if (!fragment_pipeline || !two_slot_pipeline || !vertex_stage_pipeline || !stack_state_pipeline || !vertex_buffer) {
+        return SDL_SetError("Creating the pipelines failed: %s", SDL_GetError());
+    }
+    if (!CreateSamplingResources(device, &resources)) {
+        return false;
+    }
+
+    // Without texture-formats-tier1 the backend reports the 16-bit snorm formats as unsupported.
+    bool r16_snorm_supported = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_R16_SNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    SDL_GPUTexture *r16_snorm = r16_snorm_supported ? CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R16_SNORM, &r16_snorm_texel, sizeof(r16_snorm_texel)) : NULL;
+    if (r16_snorm_supported && !r16_snorm) {
+        return SDL_SetError("Creating the R16_SNORM texture failed: %s", SDL_GetError());
+    }
+
+    SDL_GPUTextureSamplerBinding rgba8_linear = { .texture = resources.rgba8, .sampler = resources.linear };
+    SDL_GPUTextureSamplerBinding d16_nearest = { .texture = resources.d16, .sampler = resources.nearest };
+    SDL_GPUTextureSamplerBinding d16_comparison = { .texture = resources.d16, .sampler = resources.comparison };
+    // Each entry is a draw and the red value it must write, then green or -1 to leave it unchecked. A red value of -1 marks a skipped draw.
+    struct
+    {
+        TestDraw draw;
+        int red;
+        int green;
+    } cases[] = {
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = resources.r32f, .sampler = resources.nearest } }, .num_fragment_bindings = 1 }, 191, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = resources.r32f, .sampler = resources.linear } }, .num_fragment_bindings = 1,
+            .expected_error = float32_filterable ? NULL : "@group(2) @binding(1) needs a nearest, non-comparison sampler for r32float at @binding(0)" },
+          float32_filterable ? 191 : -1, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 }, 255, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { d16_comparison }, .num_fragment_bindings = 1, .expected_error = d16_error }, -1, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 }, 255, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { d16_comparison }, .num_fragment_bindings = 1, .call = DRAW_INDEXED_PRIMITIVES, .expected_error = d16_error }, -1, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1, .call = DRAW_INDEXED_PRIMITIVES }, 255, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { d16_comparison }, .num_fragment_bindings = 1, .call = DRAW_PRIMITIVES_INDIRECT, .expected_error = d16_error }, -1, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1, .call = DRAW_PRIMITIVES_INDIRECT }, 255, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { d16_comparison }, .num_fragment_bindings = 1, .call = DRAW_INDEXED_PRIMITIVES_INDIRECT, .expected_error = d16_error }, -1, -1 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1, .call = DRAW_INDEXED_PRIMITIVES_INDIRECT }, 255, -1 },
+        // An unfilterable texture in slot 1 must change the bindings of slot 1, not those of slot 0.
+        { { .pipeline = two_slot_pipeline, .fragment_bindings = { rgba8_linear, d16_nearest }, .num_fragment_bindings = 2 }, 255, 128 },
+        // An unfilterable texture in the vertex stage must not change the fragment stage's bindings.
+        { { .pipeline = vertex_stage_pipeline, .vertex_bindings = { d16_nearest }, .num_vertex_bindings = 1, .fragment_bindings = { rgba8_linear }, .num_fragment_bindings = 1 }, 128, 128 },
+        { { .pipeline = stack_state_pipeline, .vertex_buffer = vertex_buffer }, 0, 255 },
+        { { .pipeline = fragment_pipeline, .fragment_bindings = { { .texture = r16_snorm, .sampler = resources.nearest } }, .num_fragment_bindings = 1 }, 128, -1 },
+    };
+    // The R16_SNORM case is last, so it can be left out.
+    Uint32 count = SDL_arraysize(cases) - (r16_snorm_supported ? 0 : 1);
+
+    TestDraw draws[SDL_arraysize(cases)];
+    for (Uint32 i = 0; i < count; i++) {
+        draws[i] = cases[i].draw;
+    }
+    Uint8 pixels[SDL_arraysize(cases) * 4];
+    if (!RunDraws(device, draws, count, pixels)) {
+        return false;
+    }
+    for (Uint32 i = 0; i < count; i++) {
+        if (!CheckChannel(pixels, i, 0, cases[i].red) || (cases[i].green >= 0 && !CheckChannel(pixels, i, 1, cases[i].green))) {
+            return false;
+        }
+    }
+    SDL_Log("Sampled unfilterable textures in %u draws (32-bit float filterable: %s, R16_SNORM: %s)", count, float32_filterable ? "yes" : "no", r16_snorm_supported ? "sampled" : "unsupported");
+
+    if (r16_snorm) {
+        SDL_ReleaseGPUTexture(device, r16_snorm);
+    }
+    ReleaseSamplingResources(device, &resources);
+    SDL_ReleaseGPUBuffer(device, vertex_buffer);
+    SDL_ReleaseGPUGraphicsPipeline(device, stack_state_pipeline);
+    SDL_ReleaseGPUGraphicsPipeline(device, vertex_stage_pipeline);
+    SDL_ReleaseGPUGraphicsPipeline(device, two_slot_pipeline);
+    SDL_ReleaseGPUGraphicsPipeline(device, fragment_pipeline);
+    return true;
+}
+
+// One compute pipeline samples RGBA8 with a linear sampler, then D16 with a nearest one, and writes the red value to the element its uniform names.
+// D16 with a comparison sampler is skipped through both dispatch calls, and the dispatch after each must still run.
+static bool SampleInCompute(SDL_GPUDevice *device)
+{
+    static const char code[] =
+        "@group(0) @binding(0) var source: texture_2d<f32>;\n"
+        "@group(0) @binding(1) var source_sampler: sampler;\n"
+        "@group(1) @binding(0) var<storage, read_write> values: array<f32>;\n"
+        "@group(2) @binding(0) var<uniform> element: vec4u;\n"
+        "@compute @workgroup_size(1) fn main() {\n"
+        "    values[element.x] = textureSampleLevel(source, source_sampler, vec2f(0.5), 0.0).r;\n"
+        "}\n";
+    static const float sentinels[6] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
+    static const SDL_GPUIndirectDispatchCommand dispatch = { 1, 1, 1 };
+    static const char d16_error[] = "@group(0) @binding(1) needs a nearest, non-comparison sampler for depth16unorm at @binding(0)";
+
+    SDL_GPUComputePipelineCreateInfo info = {
+        .code = (const Uint8 *)code,
+        .code_size = sizeof(code) - 1,
+        .entrypoint = "main",
+        .format = XDL_GPU_SHADERFORMAT_WGSL,
+        .num_samplers = 1,
+        .num_readwrite_storage_buffers = 1,
+        .num_uniform_buffers = 1,
+        .threadcount_x = 1,
+        .threadcount_y = 1,
+        .threadcount_z = 1,
+    };
+    SamplingResources resources = { 0 };
+    SDL_GPUComputePipeline *pipeline = SDL_CreateGPUComputePipeline(device, &info);
+    SDL_GPUBuffer *values = CreateBufferWithData(device, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, sentinels, sizeof(sentinels));
+    SDL_GPUBuffer *indirect_buffer = CreateBufferWithData(device, SDL_GPU_BUFFERUSAGE_INDIRECT, &dispatch, sizeof(dispatch));
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){ .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = sizeof(sentinels) });
+    if (!pipeline || !values || !indirect_buffer || !transfer) {
+        return SDL_SetError("Creating the compute resources failed: %s", SDL_GetError());
+    }
+    if (!CreateSamplingResources(device, &resources)) {
+        return false;
+    }
+
+    struct
+    {
+        SDL_GPUTextureSamplerBinding binding;
+        bool indirect;
+        const char *expected_error;
+        float expected;
+    } cases[] = {
+        { { resources.rgba8, resources.linear }, false, NULL, 1.0f },
+        { { resources.d16, resources.nearest }, false, NULL, 0.5f },
+        { { resources.d16, resources.comparison }, false, d16_error, -1.0f },
+        { { resources.rgba8, resources.linear }, false, NULL, 1.0f },
+        { { resources.d16, resources.comparison }, true, d16_error, -1.0f },
+        { { resources.rgba8, resources.linear }, true, NULL, 1.0f },
+    };
+
+    char failure[256] = "";
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUComputePass *compute_pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &(SDL_GPUStorageBufferReadWriteBinding){ .buffer = values }, 1);
+    SDL_BindGPUComputePipeline(compute_pass, pipeline);
+    for (Uint32 i = 0; i < SDL_arraysize(cases); i++) {
+        Uint32 element[4] = { i, 0, 0, 0 };
+        SDL_PushGPUComputeUniformData(cmd, 0, element, sizeof(element));
+        SDL_BindGPUComputeSamplers(compute_pass, 0, &cases[i].binding, 1);
+        SDL_ClearError();
+        if (cases[i].indirect) {
+            SDL_DispatchGPUComputeIndirect(compute_pass, indirect_buffer, 0);
+        } else {
+            SDL_DispatchGPUCompute(compute_pass, 1, 1, 1);
+        }
+        const char *error = SDL_GetError();
+        bool as_expected = cases[i].expected_error ? SDL_strstr(error, cases[i].expected_error) != NULL : error[0] == '\0';
+        if (!as_expected && failure[0] == '\0') {
+            SDL_snprintf(failure, sizeof(failure), "Dispatch %u set the error \"%s\"", i, error);
+        }
+    }
+    SDL_EndGPUComputePass(compute_pass);
+
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUBuffer(copy_pass, &(SDL_GPUBufferRegion){ .buffer = values, .size = sizeof(sentinels) }, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer });
+    SDL_EndGPUCopyPass(copy_pass);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+
+    float results[SDL_arraysize(sentinels)];
+    const float *mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    if (!mapped) {
+        return SDL_SetError("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
+    }
+    SDL_memcpy(results, mapped, sizeof(results));
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+    if (failure[0] != '\0') {
+        return SDL_SetError("%s", failure);
+    }
+    for (Uint32 i = 0; i < SDL_arraysize(cases); i++) {
+        // D16_UNORM stores 0.5 to within one step of 1/65535.
+        if (SDL_fabsf(results[i] - cases[i].expected) > 1.5f / 65535.0f) {
+            return SDL_SetError("Dispatch %u wrote %f instead of %f", i, results[i], cases[i].expected);
+        }
+    }
+    SDL_Log("Sampled in compute: %.5f %.5f %.1f %.1f %.1f %.1f", results[0], results[1], results[2], results[3], results[4], results[5]);
+
+    ReleaseSamplingResources(device, &resources);
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    SDL_ReleaseGPUBuffer(device, indirect_buffer);
+    SDL_ReleaseGPUBuffer(device, values);
+    SDL_ReleaseGPUComputePipeline(device, pipeline);
+    return true;
+}
+
+// A linear blit from a 32-bit float texture must work whether the device can filter 32-bit floats or not.
+static bool BlitFloatTexture(SDL_GPUDevice *device, float *out_value)
+{
+    static const float texel = 0.75f;
+    SDL_GPUTexture *source = CreateSampledTexture(device, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, &texel, sizeof(texel));
+    SDL_GPUTextureCreateInfo destination_info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
+        .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = 2,
+        .height = 2,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    SDL_GPUTexture *destination = SDL_CreateGPUTexture(device, &destination_info);
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){ .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = sizeof(float) });
+    if (!source || !destination || !transfer) {
+        return SDL_SetError("Creating the blit resources failed: %s", SDL_GetError());
+    }
+
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUBlitInfo blit = {
+        .source = { .texture = source, .w = 1, .h = 1 },
+        .destination = { .texture = destination, .w = 2, .h = 2 },
+        .filter = SDL_GPU_FILTER_LINEAR,
+    };
+    SDL_BlitGPUTexture(cmd, &blit);
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUTexture(copy_pass, &(SDL_GPUTextureRegion){ .texture = destination, .w = 1, .h = 1, .d = 1 }, &(SDL_GPUTextureTransferInfo){ .transfer_buffer = transfer });
+    SDL_EndGPUCopyPass(copy_pass);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+
+    const float *mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    if (!mapped) {
+        return SDL_SetError("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
+    }
+    *out_value = *mapped;
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    SDL_ReleaseGPUTexture(device, destination);
+    SDL_ReleaseGPUTexture(device, source);
     return true;
 }
 
@@ -519,17 +1049,60 @@ static SDL_GPUComputePipeline *CreateComputePipeline(SDL_GPUDevice *device)
     return SDL_CreateGPUComputePipeline(device, &info);
 }
 
-// Creates a graphics and a compute pipeline, counts the live layouts while both exist, then releases them.
-static bool CreateAndReleasePipelines(SDL_GPUDevice *device, int *out_live_layouts)
+// Records a draw with the graphics pipeline sampling source, and a dispatch with the compute pipeline writing to buffer.
+static void RecordDrawAndDispatch(SDL_GPUCommandBuffer *cmd, SDL_GPUGraphicsPipeline *graphics_pipeline, SDL_GPUComputePipeline *compute_pipeline, SDL_GPUTexture *source, SDL_GPUSampler *sampler, SDL_GPUTexture *target, SDL_GPUBuffer *buffer)
 {
-    SDL_GPUGraphicsPipeline *graphics_pipeline = CreatePipeline(device, ORIGIN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE);
+    SDL_GPUColorTargetInfo color_target = { .texture = target, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE };
+    SDL_GPURenderPass *render_pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, NULL);
+    SDL_BindGPUGraphicsPipeline(render_pass, graphics_pipeline);
+    SDL_BindGPUFragmentSamplers(render_pass, 0, &(SDL_GPUTextureSamplerBinding){ .texture = source, .sampler = sampler }, 1);
+    SDL_DrawGPUPrimitives(render_pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(render_pass);
+
+    SDL_GPUComputePass *compute_pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &(SDL_GPUStorageBufferReadWriteBinding){ .buffer = buffer }, 1);
+    SDL_BindGPUComputePipeline(compute_pass, compute_pipeline);
+    SDL_DispatchGPUCompute(compute_pass, 1, 1, 1);
+    SDL_EndGPUComputePass(compute_pass);
+}
+
+// Creates a graphics and a compute pipeline, uses each once, counts the live WebGPU pipelines while both exist, then releases them.
+// The backend creates a WebGPU pipeline at the first use, so creating one counts nothing. Layouts are not counted,
+// because cached bind groups keep theirs until they expire.
+static bool CreateAndReleasePipelines(SDL_GPUDevice *device, int *out_live_pipelines)
+{
+    SDL_GPUGraphicsPipeline *graphics_pipeline = CreatePipeline(device, ORIGIN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE, 1);
     SDL_GPUComputePipeline *compute_pipeline = CreateComputePipeline(device);
-    if (!graphics_pipeline || !compute_pipeline) {
-        return SDL_SetError("Creating the pipelines failed: %s", SDL_GetError());
+    SDL_GPUTextureCreateInfo texture_info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = 4,
+        .height = 4,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    SDL_GPUTexture *source = SDL_CreateGPUTexture(device, &texture_info);
+    SDL_GPUTexture *target = SDL_CreateGPUTexture(device, &texture_info);
+    SDL_GPUSampler *sampler = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ 0 });
+    SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(device, &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, .size = 4 });
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    if (!graphics_pipeline || !compute_pipeline || !source || !target || !sampler || !buffer || !cmd) {
+        return SDL_SetError("Creating the resources failed: %s", SDL_GetError());
     }
-    *out_live_layouts = CountLiveLayouts();
+
+    RecordDrawAndDispatch(cmd, graphics_pipeline, compute_pipeline, source, sampler, target, buffer);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+    *out_live_pipelines = CountLivePipelines();
+
     SDL_ReleaseGPUGraphicsPipeline(device, graphics_pipeline);
     SDL_ReleaseGPUComputePipeline(device, compute_pipeline);
+    SDL_ReleaseGPUBuffer(device, buffer);
+    SDL_ReleaseGPUSampler(device, sampler);
+    SDL_ReleaseGPUTexture(device, target);
+    SDL_ReleaseGPUTexture(device, source);
     // Released pipelines are destroyed once no command buffer uses them, which the wait checks for.
     SDL_WaitForGPUIdle(device);
     return true;
@@ -555,7 +1128,7 @@ static bool RunDestroyPasses(SDL_GPUDevice *device, int expected_live_resources)
 // runs many destroy passes, then uses them. Counts the live resources before the release and after the submission completes.
 static bool UseReleasedResources(SDL_GPUDevice *device, int out_live_resources[2])
 {
-    SDL_GPUGraphicsPipeline *graphics_pipeline = CreatePipeline(device, ORIGIN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE);
+    SDL_GPUGraphicsPipeline *graphics_pipeline = CreatePipeline(device, ORIGIN_VERTEX_CODE, 0, SAMPLING_FRAGMENT_CODE, 1);
     SDL_GPUComputePipeline *compute_pipeline = CreateComputePipeline(device);
     SDL_GPUTextureCreateInfo texture_info = {
         .type = SDL_GPU_TEXTURETYPE_2D,
@@ -570,9 +1143,21 @@ static bool UseReleasedResources(SDL_GPUDevice *device, int out_live_resources[2
     SDL_GPUTexture *target = SDL_CreateGPUTexture(device, &texture_info);
     SDL_GPUSampler *sampler = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ 0 });
     SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(device, &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, .size = 4 });
-    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
-    if (!graphics_pipeline || !compute_pipeline || !source || !target || !sampler || !buffer || !cmd) {
+    SDL_GPUCommandBuffer *warm_up_cmd = SDL_AcquireGPUCommandBuffer(device);
+    if (!graphics_pipeline || !compute_pipeline || !source || !target || !sampler || !buffer || !warm_up_cmd) {
         return SDL_SetError("Creating the resources failed: %s", SDL_GetError());
+    }
+
+    // The backend creates each WebGPU pipeline at its first use, so a first draw and dispatch makes them count.
+    RecordDrawAndDispatch(warm_up_cmd, graphics_pipeline, compute_pipeline, source, sampler, target, buffer);
+    if (!SDL_SubmitGPUCommandBuffer(warm_up_cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    if (!cmd) {
+        return SDL_SetError("SDL_AcquireGPUCommandBuffer: %s", SDL_GetError());
     }
     out_live_resources[0] = CountLiveResources();
 
@@ -936,6 +1521,16 @@ static bool UseAndDestroyDevice(void)
     return true;
 }
 
+// run-test.mjs hides features from the adapter in its second run and sets this global.
+EM_JS(bool, AreFeaturesHidden, (void), {
+    return !!globalThis.xdlHiddenFeatures;
+});
+
+EM_ASYNC_JS(bool, AdapterHasFeature, (const char *name), {
+    const adapter = await navigator.gpu.requestAdapter();
+    return !!adapter && adapter.features.has(UTF8ToString(name));
+});
+
 EM_JS(bool, IsCanvasDisplayed, (void), {
     return getComputedStyle(document.querySelector("#canvas")).display !== "none";
 });
@@ -1202,16 +1797,16 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
         return SDL_APP_FAILURE;
     }
 
-    // Pipelines keep their layouts after their shaders are released: 2 per graphics shader stage and 3 for compute.
-    int layouts_before_pipelines = CountLiveLayouts();
-    int layouts_with_pipelines = 0;
-    if (!CreateAndReleasePipelines(state->device, &layouts_with_pipelines)) {
+    // A used graphics and compute pipeline each hold one WebGPU pipeline, which releasing them destroys.
+    int pipelines_before = CountLivePipelines();
+    int pipelines_while_used = 0;
+    if (!CreateAndReleasePipelines(state->device, &pipelines_while_used)) {
         SDL_Log("Creating and releasing pipelines failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
-    int layouts_after_pipelines = CountLiveLayouts();
-    SDL_Log("Live layouts: %d before creating pipelines, %d while they exist, %d after releasing them", layouts_before_pipelines, layouts_with_pipelines, layouts_after_pipelines);
-    if (layouts_with_pipelines != layouts_before_pipelines + 7 || layouts_after_pipelines != layouts_before_pipelines) {
+    int pipelines_after = CountLivePipelines();
+    SDL_Log("Live WebGPU pipelines: %d before creating pipelines, %d after using them, %d after releasing them", pipelines_before, pipelines_while_used, pipelines_after);
+    if (pipelines_while_used != pipelines_before + 2 || pipelines_after != pipelines_before) {
         return SDL_APP_FAILURE;
     }
 
@@ -1236,8 +1831,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
         return SDL_APP_FAILURE;
     }
 
-    // A pipeline without a fragment shader releases the empty fragment layouts it created. Drawing is left out here,
-    // because cached bind groups keep their layouts until they expire. The first wait destroys resources released earlier.
+    // Creating and releasing a pipeline without a fragment shader leaves no layouts behind. The backend creates layouts only at a draw,
+    // which is left out here, because cached bind groups keep their layouts until they expire. The first wait destroys resources released earlier.
     SDL_WaitForGPUIdle(state->device);
     int layouts_before_depth_only = CountLiveLayouts();
     SDL_GPUGraphicsPipeline *depth_only_pipeline = CreateDepthTestedPipeline(state->device, DEPTH_VERTEX_CODE("0.5"), false);
@@ -1318,6 +1913,41 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
         return SDL_APP_FAILURE;
     }
     SDL_Log("Drew with the same texture and sampler under different bind group layouts");
+
+    bool features_hidden = AreFeaturesHidden();
+    bool float32_filterable = AdapterHasFeature("float32-filterable");
+    SDL_Log("Feature mode: %s", features_hidden ? "float32-filterable and the texture-formats tiers hidden" : "all adapter features");
+    if (features_hidden) {
+        static const SDL_GPUTextureFormat snorm16_formats[] = { SDL_GPU_TEXTUREFORMAT_R16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16_SNORM, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM };
+        for (int i = 0; i < SDL_arraysize(snorm16_formats); i++) {
+            if (SDL_GPUTextureSupportsFormat(state->device, snorm16_formats[i], SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+                SDL_Log("16-bit snorm format %d is reported as supported without texture-formats-tier1", snorm16_formats[i]);
+                return SDL_APP_FAILURE;
+            }
+        }
+        if (float32_filterable) {
+            SDL_Log("float32-filterable is still visible");
+            return SDL_APP_FAILURE;
+        }
+    }
+
+    if (!SampleUnfilterableTextures(state->device, float32_filterable)) {
+        SDL_Log("Sampling unfilterable textures failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    if (!SampleInCompute(state->device)) {
+        SDL_Log("Sampling in compute failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    float blitted_value = 0.0f;
+    if (!BlitFloatTexture(state->device, &blitted_value)) {
+        SDL_Log("Blitting a 32-bit float texture failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    SDL_Log("Linear blit of a 32-bit float texture: %f", blitted_value);
+    if (blitted_value != 0.75f) {
+        return SDL_APP_FAILURE;
+    }
 
     // The backend reuses command buffers, fences and uniform staging memory, so a frame after warm-up allocates nothing.
     int frame_allocations = 0;

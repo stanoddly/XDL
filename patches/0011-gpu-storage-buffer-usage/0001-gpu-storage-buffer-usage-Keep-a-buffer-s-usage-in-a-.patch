@@ -152,10 +152,10 @@ index cdd265da9d9d1ecec665100b82828929975ee708..c75ee0b6c6e23a3e84f0c945368c8828
      buffer->container = bufferContainer;
      buffer->containerIndex = 0;
 diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
-index e4f30f3d18c1180d53ca9ec5e4688ff0f50920dd..1f95de98f2290727939417ac4859812440e54fa7 100644
+index f0f9ab39d39c3b722af639c794ddb5f792e812ae..9427a2a6619c06f25b59c32cc3a1000d5277510e 100644
 --- a/src/gpu/webgpu/SDL_gpu_webgpu.c
 +++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
-@@ -1087,13 +1087,14 @@ struct WebGPUBuffer
+@@ -1088,13 +1088,14 @@ struct WebGPUBuffer
  
  struct WebGPUBufferContainer
  {
@@ -171,7 +171,7 @@ index e4f30f3d18c1180d53ca9ec5e4688ff0f50920dd..1f95de98f2290727939417ac48598124
      WebGPUBufferType bufferType;
      Uint32 size;
  
-@@ -4413,7 +4414,7 @@ static WebGPUBufferContainer *WEBGPU_INTERNAL_CreateBufferContainer(
+@@ -4402,7 +4403,7 @@ static WebGPUBufferContainer *WEBGPU_INTERNAL_CreateBufferContainer(
      bufferContainer->dedicated = dedicated;
      bufferContainer->debugName = NULL;
      bufferContainer->bufferType = bufferType;
@@ -180,7 +180,7 @@ index e4f30f3d18c1180d53ca9ec5e4688ff0f50920dd..1f95de98f2290727939417ac48598124
      bufferContainer->size = size;
  
      if (bufferType == WEBGPU_BUFFER_TYPE_TRANSFER_UPLOAD) {
-@@ -4534,7 +4535,7 @@ static void WEBGPU_INTERNAL_CycleBufferContainer(WebGPURenderer *renderer, WebGP
+@@ -4523,7 +4524,7 @@ static void WEBGPU_INTERNAL_CycleBufferContainer(WebGPURenderer *renderer, WebGP
      }
  
      WebGPUBuffer *newBuf =
