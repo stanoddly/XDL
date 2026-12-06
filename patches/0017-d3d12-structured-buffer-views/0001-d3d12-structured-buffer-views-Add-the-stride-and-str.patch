@@ -144,10 +144,10 @@ index ba44e2a681920ef7bd39be417c4552260ffcd3e7..6e95339a197f627446454b75e136ecaf
  {
      return (SDL_GPUBuffer *)VULKAN_INTERNAL_CreateBufferContainer(
 diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
-index cc9300bb41f335428cb801e750ddde55f27b357a..e955e30530174250083825be1991f3da4ffdf6e5 100644
+index 89782b45d54da4fbff58f8614bc0809f5248cb0e..74195d77a018ce49318bc9f227a92830fb751e3b 100644
 --- a/src/gpu/webgpu/SDL_gpu_webgpu.c
 +++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
-@@ -4665,6 +4665,7 @@ static SDL_GPUBuffer *WEBGPU_CreateBuffer(
+@@ -4640,6 +4640,7 @@ static SDL_GPUBuffer *WEBGPU_CreateBuffer(
      SDL_GPURenderer *driverData,
      SDL_GPUBufferUsageFlags usageFlags,
      Uint32 size,

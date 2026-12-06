@@ -1,0 +1,237 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 15:34:24 +0100
+Subject: [PATCH] webgpu-backend: Remove the
+ SDLGPU_ForceAllowSamplingForTexture directive and blit through one set of
+ shaders
+
+---
+ src/gpu/webgpu/SDL_gpu_webgpu.c | 103 +++++++-------------------------
+ 1 file changed, 20 insertions(+), 83 deletions(-)
+
+diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
+index 48d1eadb3e95f91b0dccb0c6c9e3607df732ebdf..f0f9ab39d39c3b722af639c794ddb5f792e812ae 100644
+--- a/src/gpu/webgpu/SDL_gpu_webgpu.c
++++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
+@@ -790,7 +790,7 @@ typedef struct WebGPUQueuedDestroy WebGPUQueuedDestroy;
+ typedef struct WebGPUGraphicsPipeline WebGPUGraphicsPipeline;
+ typedef struct WebGPUComputePipeline WebGPUComputePipeline;
+ 
+-// The blit fragment shaders and the pipelines built from them, for one kind of source texture binding.
++// The blit fragment shaders and the pipelines built from them.
+ typedef struct WebGPUBlitFragmentShaders
+ {
+     SDL_GPUShader *from2D;
+@@ -846,9 +846,7 @@ typedef struct WebGPURenderer
+     struct blitResources
+     {
+         SDL_GPUShader *blitVertexShader;
+-        WebGPUBlitFragmentShaders filterable;
+-        // Only created when the device lacks float32-filterable, for blits from 32-bit float textures.
+-        WebGPUBlitFragmentShaders unfilterable;
++        WebGPUBlitFragmentShaders fragmentShaders;
+ 
+         SDL_GPUSampler *blitNearestSampler;
+         SDL_GPUSampler *blitLinearSampler;
+@@ -1801,12 +1799,6 @@ static void WEBGPU_INTERNAL_SetDeviceName(WebGPURenderer *renderer)
+     wgpuAdapterInfoFreeMembers(info);
+ }
+ 
+-// WebGPU can only filter these formats with the float32-filterable feature.
+-static bool WEBGPU_INTERNAL_IsFloat32Format(WGPUTextureFormat format)
+-{
+-    return format == WGPUTextureFormat_R32Float || format == WGPUTextureFormat_RG32Float || format == WGPUTextureFormat_RGBA32Float;
+-}
+-
+ // The WebGPU name of a format that WEBGPU_INTERNAL_IsUnfilterableFormat accepts, for error messages.
+ static const char *WEBGPU_INTERNAL_UnfilterableFormatName(WGPUTextureFormat format)
+ {
+@@ -2318,9 +2310,6 @@ static bool WEBGPU_Wait(SDL_GPURenderer *driverData)
+ // matter; everything else is skipped token by token. Attributes may appear in any
+ // order and comments are ignored.
+ 
+-// Texture i sits at binding 2i and its sampler at 2i + 1, so directives address twice the sampler slot count.
+-#define WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS (2 * MAX_TEXTURE_SAMPLERS_PER_STAGE)
+-
+ #define WEBGPU_INTERNAL_WGSL_ATTRIBUTE_ABSENT      (-1)
+ #define WEBGPU_INTERNAL_WGSL_ATTRIBUTE_NOT_LITERAL (-2)
+ 
+@@ -2538,45 +2527,9 @@ static WGPUTextureSampleType WEBGPU_INTERNAL_WGSL_SampledTypeToSampleType(const
+     return WGPUTextureSampleType_Float;
+ }
+ 
+-// Finds every "SDLGPU_ForceAllowSamplingForTexture(group, binding)" directive, which marks a
+-// float texture as unfilterable so a depth texture declared as texture_2d<f32> can still be
+-// sampled. The directive normally lives in a comment next to the declaration.
+-static void WEBGPU_INTERNAL_WGSL_CollectUnfilterableTextureDirectives(const char *source, size_t sourceLength, bool unfilterable[4][WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS])
+-{
+-    static const char directive[] = "SDLGPU_ForceAllowSamplingForTexture";
+-    const size_t directiveLength = sizeof(directive) - 1;
+-    const char *cursor = source;
+-    const char *end = source + sourceLength;
+-
+-    while (cursor + directiveLength <= end) {
+-        if (SDL_memcmp(cursor, directive, directiveLength) == 0) {
+-            WGSLTokenizer tokenizer = { cursor + directiveLength, end };
+-            WGSLToken group;
+-            WGSLToken binding;
+-
+-            if (WEBGPU_INTERNAL_WGSL_AcceptChar(&tokenizer, '(') && WEBGPU_INTERNAL_WGSL_NextToken(&tokenizer, &group) && WEBGPU_INTERNAL_WGSL_AcceptChar(&tokenizer, ',') && WEBGPU_INTERNAL_WGSL_NextToken(&tokenizer, &binding) &&
+-                SDL_isdigit((unsigned char)group.begin[0]) && SDL_isdigit((unsigned char)binding.begin[0])) {
+-                int groupIndex = WEBGPU_INTERNAL_WGSL_TokenToInt(&group);
+-                int bindingIndex = WEBGPU_INTERNAL_WGSL_TokenToInt(&binding);
+-                if (groupIndex >= 0 && groupIndex < 4 && bindingIndex >= 0 && bindingIndex < WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS) {
+-                    unfilterable[groupIndex][bindingIndex] = true;
+-                } else {
+-                    SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "SDLGPU_ForceAllowSamplingForTexture(%d, %d) is out of range and ignored", groupIndex, bindingIndex);
+-                }
+-            } else {
+-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "SDLGPU_ForceAllowSamplingForTexture needs two integer literal arguments; directive ignored");
+-            }
+-
+-            cursor = tokenizer.cursor;
+-        } else {
+-            cursor++;
+-        }
+-    }
+-}
+-
+ // Parses what follows "var" in a resource declaration and fills in the entry. Returns false for
+ // declarations that do not bind a resource SDL_GPU manages (uniform buffers, workgroup and private variables).
+-static bool WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(WGSLTokenizer *tokenizer, bool unfilterable[4][WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS], WebGPUInferredBindGroupLayoutEntry *entry)
++static bool WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(WGSLTokenizer *tokenizer, WebGPUInferredBindGroupLayoutEntry *entry)
+ {
+     WGSLToken addressSpace[2] = { 0 };
+     WGSLToken typeArguments[2] = { 0 };
+@@ -2584,7 +2537,6 @@ static bool WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(WGSLTokenizer *tokeniz
+     WGSLToken token;
+     Uint32 addressSpaceCount = 0;
+     Uint32 typeArgumentCount = 0;
+-    bool inGroupBounds = entry->group < 4 && entry->binding < WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS;
+ 
+     if (WEBGPU_INTERNAL_WGSL_AcceptChar(tokenizer, '<')) {
+         addressSpaceCount = WEBGPU_INTERNAL_WGSL_ParseTemplateList(tokenizer, addressSpace, SDL_arraysize(addressSpace));
+@@ -2620,9 +2572,8 @@ static bool WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(WGSLTokenizer *tokeniz
+ 
+     if (WEBGPU_INTERNAL_WGSL_TokenEquals(&typeName, "sampler")) {
+         entry->type = WEBGPU_BIND_GROUP_ENTRY_TYPE_SAMPLER;
+-        // The directive names the texture, which sits in the slot right before its sampler.
+-        bool pairedTextureUnfilterable = inGroupBounds && entry->binding > 0 && unfilterable[entry->group][entry->binding - 1];
+-        entry->sampler.bindType = pairedTextureUnfilterable ? WGPUSamplerBindingType_NonFiltering : WGPUSamplerBindingType_Filtering;
++        // A pipeline variant makes it non-filtering when its texture is bound to an unfilterable one.
++        entry->sampler.bindType = WGPUSamplerBindingType_Filtering;
+         return true;
+     }
+ 
+@@ -2655,8 +2606,6 @@ static bool WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(WGSLTokenizer *tokeniz
+         // WebGPU forbids the filterable float sample type on multisampled bindings.
+         if (entry->texture.isMultisampled && (typeArgumentCount == 0 || WEBGPU_INTERNAL_WGSL_TokenEquals(&typeArguments[0], "f32"))) {
+             entry->texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+-        } else if (inGroupBounds && unfilterable[entry->group][entry->binding]) {
+-            entry->texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+         } else {
+             entry->texture.sampleType = typeArgumentCount > 0 ? WEBGPU_INTERNAL_WGSL_SampledTypeToSampleType(&typeArguments[0]) : WGPUTextureSampleType_Float;
+         }
+@@ -2673,9 +2622,6 @@ static Uint32 WEBGPU_INTERNAL_ParseBindGroupLayoutEntriesFromShader(const char *
+     Uint32 entryCount = 0;
+     Uint32 entryCapacity = 0;
+ 
+-    bool unfilterable[4][WEBGPU_INTERNAL_WGSL_MAX_DIRECTIVE_BINDINGS] = { 0 };
+-    WEBGPU_INTERNAL_WGSL_CollectUnfilterableTextureDirectives(shaderSource, shaderSourceLength, unfilterable);
+-
+     WGSLTokenizer tokenizer = { shaderSource, shaderSource + shaderSourceLength };
+     WGSLToken token;
+     int group = WEBGPU_INTERNAL_WGSL_ATTRIBUTE_ABSENT;
+@@ -2701,7 +2647,7 @@ static Uint32 WEBGPU_INTERNAL_ParseBindGroupLayoutEntriesFromShader(const char *
+                 WebGPUInferredBindGroupLayoutEntry entry = { 0 };
+                 entry.group = (Uint32)group;
+                 entry.binding = (Uint32)binding;
+-                if (WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(&tokenizer, unfilterable, &entry)) {
++                if (WEBGPU_INTERNAL_WGSL_ParseResourceDeclaration(&tokenizer, &entry)) {
+                     WEBGPU_INTERNAL_InsertElementIntoArray(entries, entryCapacity, entryCount, WebGPUInferredBindGroupLayoutEntry, entry);
+                 }
+             }
+@@ -4237,17 +4183,13 @@ static void WEBGPU_ReleaseFence(SDL_GPURenderer *device, SDL_GPUFence *fence)
+     WEBGPU_INTERNAL_ReleaseFence((WebGPURenderer *)device, (WebGPUFence *)fence);
+ }
+ 
+-static SDL_GPUShader *WEBGPU_INTERNAL_CreateBlitFragmentShader(WebGPURenderer *renderer, const char *source, bool unfilterable)
++static SDL_GPUShader *WEBGPU_INTERNAL_CreateBlitFragmentShader(WebGPURenderer *renderer, const char *source)
+ {
+     SDL_GPUShaderCreateInfo shaderCreateInfo;
+-    char *code = NULL;
+-
+-    // The directive makes the source texture binding unfilterable and its sampler binding non-filtering.
+-    SDL_asprintf(&code, "%s%s", unfilterable ? "// SDLGPU_ForceAllowSamplingForTexture(2, 0)\n" : "", source);
+ 
+     SDL_zero(shaderCreateInfo);
+-    shaderCreateInfo.code = (Uint8 *)code;
+-    shaderCreateInfo.code_size = SDL_strlen(code);
++    shaderCreateInfo.code = (const Uint8 *)source;
++    shaderCreateInfo.code_size = SDL_strlen(source);
+     shaderCreateInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+     shaderCreateInfo.format = XDL_GPU_SHADERFORMAT_WGSL;
+     shaderCreateInfo.entrypoint = "main";
+@@ -4255,7 +4197,6 @@ static SDL_GPUShader *WEBGPU_INTERNAL_CreateBlitFragmentShader(WebGPURenderer *r
+     shaderCreateInfo.num_uniform_buffers = 1;
+ 
+     SDL_GPUShader *shader = WEBGPU_CreateShader((SDL_GPURenderer *)renderer, &shaderCreateInfo);
+-    SDL_free(code);
+ 
+     if (shader == NULL) {
+         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to compile blit fragment shader!");
+@@ -4264,13 +4205,13 @@ static SDL_GPUShader *WEBGPU_INTERNAL_CreateBlitFragmentShader(WebGPURenderer *r
+     return shader;
+ }
+ 
+-static void WEBGPU_INTERNAL_InitBlitFragmentShaders(WebGPURenderer *renderer, WebGPUBlitFragmentShaders *shaders, bool unfilterable)
++static void WEBGPU_INTERNAL_InitBlitFragmentShaders(WebGPURenderer *renderer, WebGPUBlitFragmentShaders *shaders)
+ {
+-    shaders->from2D = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit2DShader, unfilterable);
+-    shaders->from2DArray = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit2DArrayShader, unfilterable);
+-    shaders->from3D = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit3DShader, unfilterable);
+-    shaders->fromCube = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blitCubeShader, unfilterable);
+-    shaders->fromCubeArray = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blitCubeArrayShader, unfilterable);
++    shaders->from2D = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit2DShader);
++    shaders->from2DArray = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit2DArrayShader);
++    shaders->from3D = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blit3DShader);
++    shaders->fromCube = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blitCubeShader);
++    shaders->fromCubeArray = WEBGPU_INTERNAL_CreateBlitFragmentShader(renderer, blitCubeArrayShader);
+ 
+     shaders->pipelineCapacity = 2;
+     shaders->pipelineCount = 0;
+@@ -4316,10 +4257,7 @@ static void WEBGPU_INTERNAL_InitBlitResources(
+         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to compile vertex shader for blit!");
+     }
+ 
+-    WEBGPU_INTERNAL_InitBlitFragmentShaders(renderer, &renderer->blitResources.filterable, false);
+-    if (!wgpuDeviceHasFeature(renderer->device, WGPUFeatureName_Float32Filterable)) {
+-        WEBGPU_INTERNAL_InitBlitFragmentShaders(renderer, &renderer->blitResources.unfilterable, true);
+-    }
++    WEBGPU_INTERNAL_InitBlitFragmentShaders(renderer, &renderer->blitResources.fragmentShaders);
+ 
+     SDL_GPUSamplerCreateInfo nearestCreateInfo = (SDL_GPUSamplerCreateInfo){
+         .min_filter = SDL_GPU_FILTER_NEAREST,
+@@ -4358,8 +4296,7 @@ static void WEBGPU_INTERNAL_InitBlitResources(
+ 
+ static void WEBGPU_INTERNAL_ReleaseBlitResources(WebGPURenderer *renderer)
+ {
+-    WEBGPU_INTERNAL_ReleaseBlitFragmentShaders(renderer, &renderer->blitResources.filterable);
+-    WEBGPU_INTERNAL_ReleaseBlitFragmentShaders(renderer, &renderer->blitResources.unfilterable);
++    WEBGPU_INTERNAL_ReleaseBlitFragmentShaders(renderer, &renderer->blitResources.fragmentShaders);
+     WEBGPU_INTERNAL_ReleaseShader((WebGPUShader *)renderer->blitResources.blitVertexShader);
+     WEBGPU_ReleaseSampler((SDL_GPURenderer *)renderer, renderer->blitResources.blitLinearSampler);
+     WEBGPU_ReleaseSampler((SDL_GPURenderer *)renderer, renderer->blitResources.blitNearestSampler);
+@@ -6333,9 +6270,9 @@ static void WEBGPU_Blit(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUBlitIn
+     WebGPURenderer *renderer = ((WebGPUCommandBuffer *)commandBuffer)->renderer;
+     SDL_GPUTextureFormat sourceFormat = ((TextureCommonHeader *)info->source.texture)->info.format;
+ 
+-    // Without float32-filterable, a 32-bit float source can only be sampled through an unfilterable binding with a nearest sampler.
+-    bool unfilterable = renderer->blitResources.unfilterable.pipelines != NULL && WEBGPU_INTERNAL_IsFloat32Format(SDLToWebGPU_TextureFormat[sourceFormat]);
+-    WebGPUBlitFragmentShaders *shaders = unfilterable ? &renderer->blitResources.unfilterable : &renderer->blitResources.filterable;
++    // An unfilterable source can only be sampled with a nearest sampler. The draw then picks the pipeline variant whose texture binding is unfilterable.
++    bool unfilterable = WEBGPU_INTERNAL_IsUnfilterableFormat(renderer, SDLToWebGPU_TextureFormat[sourceFormat]);
++    WebGPUBlitFragmentShaders *shaders = &renderer->blitResources.fragmentShaders;
+ 
+     SDL_GPU_BlitCommon(
+         commandBuffer,

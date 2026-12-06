@@ -16,6 +16,14 @@ Bindings that cannot include the header define the bit themselves: `1u << 6`. Th
 
 The GPU render driver stays off on Emscripten, because the backend has no renderer shaders and, without asyncify, creating the render driver's device can hang instead of falling back.
 
+## Sampling textures
+
+A texture binding declared `texture_*<f32>` takes its sample type from the texture bound at draw time. For example, a shadow map declared `texture_2d<f32>` and bound to a `D32_FLOAT` texture needs a sampler with nearest filtering and no comparison. The same holds for the 16-bit norm formats, and for the 32-bit float formats on a device without `float32-filterable`. With any other sampler, the draw or dispatch is skipped, and `SDL_GetError()` names the bindings and the format, such as `@group(2) @binding(1) needs a nearest, non-comparison sampler for depth32float at @binding(0)`. A binding declared `texture_depth_*` takes comparison samplers as before.
+
+WebGPU fixes sample types in the pipeline, so `SDL_CreateGPUGraphicsPipeline` and `SDL_CreateGPUComputePipeline` only keep the description. The backend creates the WebGPU pipeline at the first draw or dispatch that uses it, and one more for each new set of slots with unfilterable textures. WebGPU reports an error in the description at that draw. A blit from an unfilterable texture samples with a nearest sampler, even when it asks for linear filtering.
+
+The 16-bit snorm formats need the `texture-formats-tier1` feature, as the 16-bit unorm formats do.
+
 ## Blocking calls
 
 WebGPU is asynchronous. The adapter and device requests, `SDL_WaitForGPUFences`, `SDL_WaitForGPUIdle` and `SDL_WaitAndAcquireGPUSwapchainTexture` spin on `SDL_DelayNS`, which yields to the browser only under `-sASYNCIFY` or `-sJSPI`. Without one of those, they never return.
@@ -48,3 +56,5 @@ tests/webgpu/run-test.sh
 ```
 
 It prints `GPU driver 0: webgpu`, passes its readbacks, submits its frames, and ends with `XDL WebGPU test PASSED`. It also adopts a device that the page requested, checks its name, and destroys it in the page to check that SDL notices the loss.
+
+The script runs the page twice. The second run hides `float32-filterable` and the `texture-formats` tiers from the adapter, so the test also covers a device without them. Both runs sample depth, 32-bit float and, where supported, 16-bit snorm textures, check that a draw or dispatch with a wrong sampler is skipped while the next one runs, and must pass.

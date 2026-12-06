@@ -9,7 +9,7 @@ Each backend gives such a pipeline the resource layout of a fragment shader with
 - Vulkan creates the pipeline with only the vertex stage.
 - D3D12 creates it with no pixel shader bytecode.
 - Metal leaves `fragmentFunction` unset.
-- WebGPU leaves out the fragment state, and creates empty fragment bind group layouts, which the pipeline releases with itself.
+- WebGPU leaves out the fragment state, and gives each WebGPU pipeline it creates at a draw an empty fragment bind group layout, which it releases with that pipeline.
 
 Binding fragment resources to such a pipeline does what it does for a fragment shader without resources.
 

@@ -10,8 +10,8 @@ Subject: [PATCH] gpu-no-fragment-shader: Let a graphics pipeline have no
  src/gpu/d3d12/SDL_gpu_d3d12.c   |  9 ++++++++-
  src/gpu/metal/SDL_gpu_metal.m   | 14 ++++++++------
  src/gpu/vulkan/SDL_gpu_vulkan.c | 33 ++++++++++++++++++++++-----------
- src/gpu/webgpu/SDL_gpu_webgpu.c | 29 +++++++++++++++++++++++------
- 6 files changed, 64 insertions(+), 27 deletions(-)
+ src/gpu/webgpu/SDL_gpu_webgpu.c | 17 ++++++++++-------
+ 6 files changed, 51 insertions(+), 28 deletions(-)
 
 diff --git a/include/SDL3/SDL_gpu.h b/include/SDL3/SDL_gpu.h
 index b3e9a89540a1aff30fefc1b14b2ff9e6a83d69ee..ec63466c5bfadb03020be019aa0e543089cb4cec 100644
@@ -176,74 +176,54 @@ index c75ee0b6c6e23a3e84f0c945368c88287f57f8f6..a1b80b9d199a8f8b7e4e2583a225c79d
      vkPipelineCreateInfo.pVertexInputState = &vertexInputStateCreateInfo;
      vkPipelineCreateInfo.pInputAssemblyState = &inputAssemblyStateCreateInfo;
 diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
-index 1f95de98f2290727939417ac4859812440e54fa7..cc9300bb41f335428cb801e750ddde55f27b357a 100644
+index 9427a2a6619c06f25b59c32cc3a1000d5277510e..89782b45d54da4fbff58f8614bc0809f5248cb0e 100644
 --- a/src/gpu/webgpu/SDL_gpu_webgpu.c
 +++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
-@@ -3975,6 +3975,16 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
-     WebGPUShader *vertexShader = (WebGPUShader *)createInfo->vertex_shader;
-     WebGPUShader *fragmentShader = (WebGPUShader *)createInfo->fragment_shader;
+@@ -3944,13 +3944,13 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
+     pipeline->colorTargets = SDL_calloc(numColorTargets, sizeof(WGPUColorTargetState));
+     pipeline->blendStates = SDL_calloc(numColorTargets, sizeof(WGPUBlendState));
+     pipeline->vertexEntryPoint = SDL_strdup(vertexShader->entrypoint);
+-    pipeline->fragmentEntryPoint = SDL_strdup(fragmentShader->entrypoint);
++    pipeline->fragmentEntryPoint = fragmentShader ? SDL_strdup(fragmentShader->entrypoint) : NULL;
+     pipeline->debugName = debugName ? SDL_strdup(debugName) : NULL;
  
-+    // A pipeline without a fragment shader has no fragment state, and the bind group layouts of a fragment shader without resources.
-+    WebGPUShaderBindGroupLayouts *noFragmentBindGroupLayouts = NULL;
-+    WebGPUShaderBindGroupLayouts *fragmentBindGroupLayouts;
+     if (pipeline->vertexBufferLayouts == NULL || pipeline->vertexAttributes == NULL || pipeline->colorTargets == NULL || pipeline->blendStates == NULL ||
+-        pipeline->vertexEntryPoint == NULL || pipeline->fragmentEntryPoint == NULL || (debugName && pipeline->debugName == NULL) ||
++        pipeline->vertexEntryPoint == NULL || (fragmentShader && pipeline->fragmentEntryPoint == NULL) || (debugName && pipeline->debugName == NULL) ||
+         !WEBGPU_INTERNAL_CopyStageResources(&vertexShader->resources, &pipeline->vertexResources) ||
+-        !WEBGPU_INTERNAL_CopyStageResources(&fragmentShader->resources, &pipeline->fragmentResources)) {
++        (fragmentShader && !WEBGPU_INTERNAL_CopyStageResources(&fragmentShader->resources, &pipeline->fragmentResources))) {
+         WEBGPU_INTERNAL_ReleaseGraphicsPipeline(pipeline);
+         return NULL;
+     }
+@@ -4044,15 +4044,17 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
+ 
+     // The pipeline keeps its own references to the shader modules, because the app may release the shaders now.
+     wgpuShaderModuleAddRef(vertexShader->shader);
+-    wgpuShaderModuleAddRef(fragmentShader->shader);
 +    if (fragmentShader) {
-+        fragmentBindGroupLayouts = fragmentShader->bindGroupLayouts;
-+    } else {
-+        noFragmentBindGroupLayouts = WEBGPU_INTERNAL_GenerateBindGroupLayoutsForShader("", 0, (WebGPURenderer *)driverData, WGPUShaderStage_Fragment);
-+        fragmentBindGroupLayouts = noFragmentBindGroupLayouts;
++        wgpuShaderModuleAddRef(fragmentShader->shader);
 +    }
-+
-     // WebGPU rejects a non-zero depth bias on point and line topologies, which the native backends accept.
-     bool isTriangleTopology = createInfo->primitive_type == SDL_GPU_PRIMITIVETYPE_TRIANGLELIST || createInfo->primitive_type == SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP;
-     bool depthBiasEnabled = createInfo->rasterizer_state.enable_depth_bias && isTriangleTopology;
-@@ -4044,8 +4054,8 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
+ 
+     pipeline->fragmentState = (WGPUFragmentState){
+         .constantCount = 0,
          .constants = NULL,
-         .targets = colorTargets,
-         .targetCount = createInfo->target_info.num_color_targets,
--        .entryPoint = { fragmentShader->entrypoint, SDL_strlen(fragmentShader->entrypoint) },
+         .targets = pipeline->colorTargets,
+         .targetCount = numColorTargets,
+-        .entryPoint = { pipeline->fragmentEntryPoint, SDL_strlen(pipeline->fragmentEntryPoint) },
 -        .module = fragmentShader->shader,
-+        .entryPoint = fragmentShader ? (WGPUStringView){ fragmentShader->entrypoint, SDL_strlen(fragmentShader->entrypoint) } : (WGPUStringView){ NULL, 0 },
++        .entryPoint = fragmentShader ? (WGPUStringView){ pipeline->fragmentEntryPoint, SDL_strlen(pipeline->fragmentEntryPoint) } : (WGPUStringView){ NULL, 0 },
 +        .module = fragmentShader ? fragmentShader->shader : NULL,
      };
  
-     WGPUVertexBufferLayout *vertexBufferLayouts = SDL_calloc(createInfo->vertex_input_state.num_vertex_buffers, sizeof(WGPUVertexBufferLayout));
-@@ -4119,8 +4129,8 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
-     WGPUBindGroupLayout *bindGroupLayouts = SDL_calloc(4, sizeof(WGPUBindGroupLayout));
-     bindGroupLayouts[0] = vertexShader->bindGroupLayouts->samplerStorageBindGroupLayout;
-     bindGroupLayouts[1] = vertexShader->bindGroupLayouts->uniformBindGroupLayout;
--    bindGroupLayouts[2] = fragmentShader->bindGroupLayouts->samplerStorageBindGroupLayout;
--    bindGroupLayouts[3] = fragmentShader->bindGroupLayouts->uniformBindGroupLayout;
-+    bindGroupLayouts[2] = fragmentBindGroupLayouts->samplerStorageBindGroupLayout;
-+    bindGroupLayouts[3] = fragmentBindGroupLayouts->uniformBindGroupLayout;
- 
-     WGPUPipelineLayoutDescriptor pipelineLayoutDesc = {
-         .bindGroupLayoutCount = 4,
-@@ -4135,7 +4145,7 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
- 
-     pipelineDesc.label = debugName != NULL ? (WGPUStringView){ debugName, SDL_strlen(debugName) } : (WGPUStringView){ NULL, 0 };
-     pipelineDesc.vertex = vertexState;
--    pipelineDesc.fragment = &fragmentState;
-+    pipelineDesc.fragment = fragmentShader ? &fragmentState : NULL;
-     pipelineDesc.multisample = multisampleState;
-     pipelineDesc.depthStencil = createInfo->target_info.has_depth_stencil_target ? &depthStencilState : NULL;
-     pipelineDesc.primitive = primitiveState;
-@@ -4147,11 +4157,18 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
-     wgpuPipelineLayoutRelease(pipelineLayout);
- 
-     pipeline->vertexBindGroupLayouts = *vertexShader->bindGroupLayouts;
--    pipeline->fragmentBindGroupLayouts = *fragmentShader->bindGroupLayouts;
-+    pipeline->fragmentBindGroupLayouts = *fragmentBindGroupLayouts;
-     for (int i = 0; i < 4; i++) {
-         wgpuBindGroupLayoutAddRef(bindGroupLayouts[i]);
-     }
- 
-+    // The pipeline now holds its own references, as it does to a fragment shader's layouts.
-+    if (noFragmentBindGroupLayouts) {
-+        wgpuBindGroupLayoutRelease(noFragmentBindGroupLayouts->samplerStorageBindGroupLayout);
-+        wgpuBindGroupLayoutRelease(noFragmentBindGroupLayouts->uniformBindGroupLayout);
-+        SDL_free(noFragmentBindGroupLayouts);
-+    }
-+
-     for (int i = 0; i < createInfo->vertex_input_state.num_vertex_buffers; i++) {
-         SDL_free((void *)vertexBufferLayouts[i].attributes);
-     }
+     WGPUMultisampleState multisampleState = {
+@@ -4087,7 +4089,8 @@ static SDL_GPUGraphicsPipeline *WEBGPU_CreateGraphicsPipeline(SDL_GPURenderer *d
+             .module = vertexShader->shader,
+             .nextInChain = NULL,
+         },
+-        .fragment = &pipeline->fragmentState,
++        // A pipeline without a fragment shader has no fragment state. Its fragment resources stay empty, so each variant gets an empty layout for group 2.
++        .fragment = fragmentShader ? &pipeline->fragmentState : NULL,
+         .multisample = multisampleState,
+         .depthStencil = createInfo->target_info.has_depth_stencil_target ? &pipeline->depthStencilState : NULL,
+         .primitive = {
