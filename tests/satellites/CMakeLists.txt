@@ -12,6 +12,9 @@ target_link_libraries(consumer PRIVATE SDL3_image::SDL3_image SDL3_ttf::SDL3_ttf
 add_executable(ttf-typography ttf-typography.c)
 target_link_libraries(ttf-typography PRIVATE SDL3_ttf::SDL3_ttf SDL3::SDL3)
 
+add_executable(ttf-cap-band ttf-cap-band.c)
+target_link_libraries(ttf-cap-band PRIVATE SDL3_ttf::SDL3_ttf SDL3::SDL3)
+
 # Links no SDL library: it loads the published files at run time.
 add_executable(runtime-layout runtime-layout.c)
 target_link_libraries(runtime-layout PRIVATE SDL3::Headers ${CMAKE_DL_LIBS})
@@ -26,8 +29,10 @@ if(RUNTIME_DIR AND XDL_REVISION)
   endforeach()
 endif()
 
-add_test(NAME ttf-typography COMMAND ttf-typography "${CMAKE_CURRENT_SOURCE_DIR}/fonts/Cantarell-VF.otf")
-# Windows has no RPATH, so the test finds the DLLs in RUNTIME_DIR.
+set(fonts "${CMAKE_CURRENT_SOURCE_DIR}/fonts")
+add_test(NAME ttf-typography COMMAND ttf-typography "${fonts}/Cantarell-VF.otf")
+add_test(NAME ttf-cap-band COMMAND ttf-cap-band "${fonts}/Cantarell-VF.otf" "${fonts}/STIXTwoText-Regular.otf" "${fonts}/Padauk-Regular.ttf" "${fonts}/NotoNaskhArabic-VF.ttf")
+# Windows has no RPATH, so the tests find the DLLs in RUNTIME_DIR.
 if(WIN32 AND RUNTIME_DIR)
-  set_tests_properties(ttf-typography PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${RUNTIME_DIR}")
+  set_tests_properties(ttf-typography ttf-cap-band PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${RUNTIME_DIR}")
 endif()
