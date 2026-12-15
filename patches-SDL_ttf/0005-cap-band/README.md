@@ -23,5 +23,5 @@ This patch adds `XDL_GetStringCapBandWrapped(font, text, length, wrap_width, &to
 
 - Cantarell, with `sCapHeight`: one line, three lines, a trailing `\n` that adds no line, lines wrapped at `wrap_width`, and "Ḕ" (U+1E14), which rises 3 px above the ascent, on the first line and on the last. Also that underline keeps the band, that `top` and `bottom` may be NULL, and that empty text, an outline, SDF rendering and a vertical direction fail and set both to 0.
 - STIX Two Text, with a line gap of 250 of 1000 units: two lines.
-- Liberation Mono, whose OS/2 table is version 3, the oldest kind the other fonts do not cover: `top` from its `sCapHeight`, and one line.
+- Liberation Mono, whose OS/2 table is version 3, older than the version 4 of the other fonts that succeed: `top` from its `sCapHeight`, and one line. No version 2 font is tested; none of the 382 fonts Fedora installed here has one.
 - Padauk, whose OS/2 table is version 1, and Noto Naskh Arabic, with `sCapHeight` 0: both fail with "The font has no cap height" and set `top` and `bottom` to 0, Noto Naskh Arabic also with Cantarell as a fallback font that has `sCapHeight`.
