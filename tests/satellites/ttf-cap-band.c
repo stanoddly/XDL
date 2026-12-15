@@ -64,6 +64,14 @@ static void CheckBottom(TTF_Font *font, const char *text, int wrap_width, const 
     check(GetBand(font, text, wrap_width).bottom == GetInk(font, text, wrap_width).bottom, what);
 }
 
+// The call fails and sets both rows to 0
+static bool Fails(TTF_Font *font, const char *text)
+{
+    int top = -1;
+    int bottom = -1;
+    return !XDL_GetStringCapBandWrapped(font, text, 0, 0, &top, &bottom) && top == 0 && bottom == 0;
+}
+
 static TTF_Font *Open(const char *path)
 {
     TTF_Font *font = TTF_OpenFont(path, 18.0f);
@@ -121,20 +129,15 @@ int main(int argc, char **argv)
         TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
         check(underlined.top == plain.top && underlined.bottom == plain.bottom, "Cantarell: underline keeps the band");
 
-        int top = -1;
-        int bottom = -1;
-        check(!XDL_GetStringCapBandWrapped(font, "", 0, 0, &top, &bottom) && top == 0 && bottom == 0, "Cantarell: empty text fails and sets 0");
+        check(Fails(font, ""), "Cantarell: empty text fails and sets 0");
         check(XDL_GetStringCapBandWrapped(font, "H", 0, 0, NULL, NULL), "Cantarell: top and bottom may be NULL");
 
         check(TTF_SetFontOutline(font, 1), "TTF_SetFontOutline(1)");
-        top = bottom = -1;
-        check(!XDL_GetStringCapBandWrapped(font, "H", 0, 0, &top, &bottom) && top == 0 && bottom == 0, "Cantarell: an outline fails and sets 0");
+        check(Fails(font, "H"), "Cantarell: an outline fails and sets 0");
         check(TTF_SetFontOutline(font, 0) && TTF_SetFontSDF(font, true), "TTF_SetFontSDF(true)");
-        top = bottom = -1;
-        check(!XDL_GetStringCapBandWrapped(font, "H", 0, 0, &top, &bottom) && top == 0 && bottom == 0, "Cantarell: SDF rendering fails and sets 0");
+        check(Fails(font, "H"), "Cantarell: SDF rendering fails and sets 0");
         check(TTF_SetFontSDF(font, false) && TTF_SetFontDirection(font, TTF_DIRECTION_TTB), "TTF_SetFontDirection(TTB)");
-        top = bottom = -1;
-        check(!XDL_GetStringCapBandWrapped(font, "H", 0, 0, &top, &bottom) && top == 0 && bottom == 0, "Cantarell: a vertical direction fails and sets 0");
+        check(Fails(font, "H"), "Cantarell: a vertical direction fails and sets 0");
         TTF_CloseFont(font);
     }
 
@@ -146,33 +149,26 @@ int main(int argc, char **argv)
         TTF_CloseFont(font);
     }
 
-    // Padauk: an OS/2 table of version 1, which has no sCapHeight, so the top is the top of "H"
+    // Padauk: an OS/2 table of version 1, which has no sCapHeight, though the font has an "H"
     font = Open(argv[3]);
     if (font) {
-        check(GetBand(font, "H", 0).top == GetInk(font, "H", 0).top, "Padauk: top is the top of H");
-        CheckBottom(font, "H\nH", 0, "Padauk: two lines");
+        check(Fails(font, "H"), "Padauk: an OS/2 table without sCapHeight fails and sets 0");
         TTF_CloseFont(font);
     }
 
-    // Noto Naskh Arabic: sCapHeight 0 and no "H", so the cap height is the ascent and the top is the first line's top
+    // Noto Naskh Arabic: sCapHeight 0 and no "H"
     font = Open(argv[4]);
     if (font) {
-        const char *beh = "\xD8\xA8";
-        Band band = GetBand(font, beh, 0);
-        check(band.top == 0, "Noto Naskh Arabic: without sCapHeight and H, top is the line's top");
-        check(band.bottom == TTF_GetFontAscent(font), "Noto Naskh Arabic: bottom is the baseline");
+        check(Fails(font, "\xD8\xA8"), "Noto Naskh Arabic: sCapHeight 0 fails and sets 0");
 
-        // Cantarell as a fallback draws "H", but has its own ascent, so the cap height stays the main font's ascent
+        // Cantarell as a fallback has sCapHeight and draws "H", but only the main font's cap height counts
         TTF_Font *fallback = Open(argv[1]);
         if (fallback) {
             check(TTF_AddFallbackFont(font, fallback), "TTF_AddFallbackFont");
-            Band with_fallback = GetBand(font, beh, 0);
-            check(with_fallback.top == band.top && with_fallback.bottom == band.bottom, "Noto Naskh Arabic: a fallback font with sCapHeight and H changes nothing");
-            TTF_CloseFont(font);
-            TTF_CloseFont(fallback);
-        } else {
-            TTF_CloseFont(font);
+            check(Fails(font, "H"), "Noto Naskh Arabic: a fallback font with sCapHeight still fails");
         }
+        TTF_CloseFont(font);
+        TTF_CloseFont(fallback);
     }
 
     TTF_Quit();

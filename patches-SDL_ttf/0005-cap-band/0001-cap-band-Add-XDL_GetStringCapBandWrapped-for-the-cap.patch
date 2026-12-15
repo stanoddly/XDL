@@ -5,13 +5,13 @@ Subject: [PATCH] cap-band: Add XDL_GetStringCapBandWrapped for the cap band of
  wrapped text
 
 ---
- include/SDL3_ttf/XDL_ttf.h | 40 ++++++++++++++++++++
- src/SDL_ttf.c              | 75 ++++++++++++++++++++++++++++++++++++++
+ include/SDL3_ttf/XDL_ttf.h | 40 +++++++++++++++++++++++
+ src/SDL_ttf.c              | 67 ++++++++++++++++++++++++++++++++++++++
  src/SDL_ttf.sym            |  1 +
- 3 files changed, 116 insertions(+)
+ 3 files changed, 108 insertions(+)
 
 diff --git a/include/SDL3_ttf/XDL_ttf.h b/include/SDL3_ttf/XDL_ttf.h
-index ecefb84caaee69dd8cfc14ce65a7d439fc385ffd..a2b054909404f9024045bd26a32c193d6621d92e 100644
+index ecefb84caaee69dd8cfc14ce65a7d439fc385ffd..4918b52445518284fb71b0d6d59ccdad03fb8ece 100644
 --- a/include/SDL3_ttf/XDL_ttf.h
 +++ b/include/SDL3_ttf/XDL_ttf.h
 @@ -121,6 +121,46 @@ extern SDL_DECLSPEC bool SDLCALL XDL_SetFontFeatures(TTF_Font *font, const char
@@ -31,10 +31,10 @@ index ecefb84caaee69dd8cfc14ce65a7d439fc385ffd..a2b054909404f9024045bd26a32c193d
 + *
 + * The cap height is the `sCapHeight` of the font's OS/2 table, scaled and
 + * rounded up to whole pixels, so OpenType features do not change it, and it
-+ * can differ by a pixel from a hinted capital's ink. A font without that
-+ * value, or one that cannot scale, such as a bitmap font, uses the top of its
-+ * "H" glyph, and a font without "H" uses its ascent. Fallback fonts are not
-+ * consulted for the cap height.
++ * can differ by a pixel from a hinted capital's ink. The function fails for a
++ * font without that value: one with no OS/2 table, a table older than
++ * version 2 or a value of 0, or one that cannot scale, such as a bitmap font.
++ * Fallback fonts are not consulted for the cap height.
 + *
 + * The renderer moves a line down when one of its glyphs rises above the
 + * ascent of the font that supplies the glyph. `top` follows the first line
@@ -50,8 +50,8 @@ index ecefb84caaee69dd8cfc14ce65a7d439fc385ffd..a2b054909404f9024045bd26a32c193d
 + * \param bottom will be filled with the row after the band, or 0 on failure.
 + *               May be NULL.
 + * \returns true on success or false on failure, such as empty text, a font
-+ *          with an outline or SDF rendering, or a vertical direction; call
-+ *          SDL_GetError() for more information.
++ *          without a cap height, a font with an outline or SDF rendering, or
++ *          a vertical direction; call SDL_GetError() for more information.
 + *
 + * \threadsafety This function should be called on the thread that created the
 + *               font.
@@ -62,34 +62,23 @@ index ecefb84caaee69dd8cfc14ce65a7d439fc385ffd..a2b054909404f9024045bd26a32c193d
  }
  #endif
 diff --git a/src/SDL_ttf.c b/src/SDL_ttf.c
-index 39620922d9ba9ad7003eafc99d35d7abefddb411..e47b1631f39bdbda3c70d214f05657da7222c9d8 100644
+index 39620922d9ba9ad7003eafc99d35d7abefddb411..bf7cf26cfcd2626ac1141870719dc29144f8466c 100644
 --- a/src/SDL_ttf.c
 +++ b/src/SDL_ttf.c
-@@ -6226,6 +6226,81 @@ done:
+@@ -6226,6 +6226,73 @@ done:
  #endif
  }
  
 +/* The cap height in pixels: the OS/2 table's sCapHeight, with any MVAR adjustment FreeType applies, rounded as the ascent is.
-+ * Without it, or for a font that cannot scale, the top of the main face's "H", unshaped, since a fallback font has its own
-+ * ascent; without "H", the ascent. */
++ * A font without it has no cap height: a capital's height in another font, or a guess such as the ascent, would not describe it. */
 +static bool GetFontCapHeight(TTF_Font *font, int *cap_height)
 +{
 +    FT_Face face = font->face;
 +    const TT_OS2 *os2_table = (const TT_OS2 *)FT_Get_Sfnt_Table(face, FT_SFNT_OS2);
-+    if (FT_IS_SCALABLE(face) && os2_table != NULL && os2_table->version >= 2 && os2_table->sCapHeight > 0) {
-+        *cap_height = FT_CEIL(FT_MulFix(os2_table->sCapHeight, face->size->metrics.y_scale));
-+        return true;
++    if (!FT_IS_SCALABLE(face) || os2_table == NULL || os2_table->version < 2 || os2_table->sCapHeight <= 0) {
++        return SDL_SetError("The font has no cap height");
 +    }
-+
-+    if (get_char_index(font, 'H') == 0) {
-+        *cap_height = font->ascent;
-+        return true;
-+    }
-+    c_glyph *glyph;
-+    if (!Find_GlyphMetrics(font, 'H', &glyph, false)) {
-+        return false;
-+    }
-+    *cap_height = glyph->sz_top;
++    *cap_height = FT_CEIL(FT_MulFix(os2_table->sCapHeight, face->size->metrics.y_scale));
 +    return true;
 +}
 +
@@ -111,6 +100,10 @@ index 39620922d9ba9ad7003eafc99d35d7abefddb411..e47b1631f39bdbda3c70d214f05657da
 +    if (font->direction == TTF_DIRECTION_TTB || font->direction == TTF_DIRECTION_BTT) {
 +        return SDL_SetError("The cap band is not available for vertical text");
 +    }
++    int cap_height = 0;
++    if (!GetFontCapHeight(font, &cap_height)) {
++        return false;
++    }
 +
 +    TTF_Line *lines = NULL;
 +    int num_lines = 0;
@@ -130,8 +123,7 @@ index 39620922d9ba9ad7003eafc99d35d7abefddb411..e47b1631f39bdbda3c70d214f05657da
 +    bool result = TTF_Size_Internal(font, lines[0].text, lines[0].length, font->direction, font->script, NULL, NULL, NULL, &first_ystart, NO_MEASUREMENT, true) &&
 +        TTF_Size_Internal(font, lines[num_lines - 1].text, lines[num_lines - 1].length, font->direction, font->script, NULL, NULL, NULL, &last_ystart, NO_MEASUREMENT, true);
 +    SDL_free(lines);
-+    int cap_height = 0;
-+    if (!result || !GetFontCapHeight(font, &cap_height)) {
++    if (!result) {
 +        return false;
 +    }
 +
