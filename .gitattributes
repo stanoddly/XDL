@@ -3,3 +3,4 @@ patches*/** -text
 tests/satellites/fonts/STIXTwoText-Regular.otf filter=lfs diff=lfs merge=lfs -text
 tests/satellites/fonts/Padauk-Regular.ttf filter=lfs diff=lfs merge=lfs -text
 tests/satellites/fonts/NotoNaskhArabic-VF.ttf filter=lfs diff=lfs merge=lfs -text
+tests/satellites/fonts/LiberationMono-Regular.ttf filter=lfs diff=lfs merge=lfs -text
