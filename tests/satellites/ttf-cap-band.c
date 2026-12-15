@@ -1,5 +1,5 @@
 /* Checks XDL_GetStringCapBandWrapped against the surfaces TTF_RenderText_Blended_Wrapped returns.
- * Usage: ttf-cap-band <Cantarell-VF.otf> <STIXTwoText-Regular.otf> <Padauk-Regular.ttf> <NotoNaskhArabic-VF.ttf> */
+ * Usage: ttf-cap-band <Cantarell-VF.otf> <STIXTwoText-Regular.otf> <Padauk-Regular.ttf> <NotoNaskhArabic-VF.ttf> <LiberationMono-Regular.ttf> */
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <SDL3_ttf/XDL_ttf.h>
@@ -72,6 +72,13 @@ static bool Fails(TTF_Font *font, const char *text)
     return !XDL_GetStringCapBandWrapped(font, text, 0, 0, &top, &bottom) && top == 0 && bottom == 0;
 }
 
+// The call fails for a font without a usable sCapHeight, with that error
+static bool FailsWithoutCapHeight(TTF_Font *font, const char *text)
+{
+    SDL_ClearError();
+    return Fails(font, text) && SDL_strcmp(SDL_GetError(), "The font has no cap height") == 0;
+}
+
 static TTF_Font *Open(const char *path)
 {
     TTF_Font *font = TTF_OpenFont(path, 18.0f);
@@ -84,8 +91,8 @@ static TTF_Font *Open(const char *path)
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fprintf(stderr, "usage: ttf-cap-band <Cantarell-VF.otf> <STIXTwoText-Regular.otf> <Padauk-Regular.ttf> <NotoNaskhArabic-VF.ttf>\n");
+    if (argc != 6) {
+        fprintf(stderr, "usage: ttf-cap-band <Cantarell-VF.otf> <STIXTwoText-Regular.otf> <Padauk-Regular.ttf> <NotoNaskhArabic-VF.ttf> <LiberationMono-Regular.ttf>\n");
         return 2;
     }
     if (!TTF_Init()) {
@@ -149,23 +156,31 @@ int main(int argc, char **argv)
         TTF_CloseFont(font);
     }
 
+    // Liberation Mono: an OS/2 table of version 3, ascent 15 px, and sCapHeight 1349 of 2048 units, 11.86 px at 18 px, rounded up to 12
+    font = Open(argv[5]);
+    if (font) {
+        check(GetBand(font, "H", 0).top == 15 - 12, "Liberation Mono: an OS/2 table of version 3 gives sCapHeight");
+        CheckBottom(font, "H", 0, "Liberation Mono: one line");
+        TTF_CloseFont(font);
+    }
+
     // Padauk: an OS/2 table of version 1, which has no sCapHeight, though the font has an "H"
     font = Open(argv[3]);
     if (font) {
-        check(Fails(font, "H"), "Padauk: an OS/2 table without sCapHeight fails and sets 0");
+        check(FailsWithoutCapHeight(font, "H"), "Padauk: an OS/2 table without sCapHeight fails and sets 0");
         TTF_CloseFont(font);
     }
 
     // Noto Naskh Arabic: sCapHeight 0 and no "H"
     font = Open(argv[4]);
     if (font) {
-        check(Fails(font, "\xD8\xA8"), "Noto Naskh Arabic: sCapHeight 0 fails and sets 0");
+        check(FailsWithoutCapHeight(font, "\xD8\xA8"), "Noto Naskh Arabic: sCapHeight 0 fails and sets 0");
 
         // Cantarell as a fallback has sCapHeight and draws "H", but only the main font's cap height counts
         TTF_Font *fallback = Open(argv[1]);
         if (fallback) {
             check(TTF_AddFallbackFont(font, fallback), "TTF_AddFallbackFont");
-            check(Fails(font, "H"), "Noto Naskh Arabic: a fallback font with sCapHeight still fails");
+            check(FailsWithoutCapHeight(font, "H"), "Noto Naskh Arabic: a fallback font with sCapHeight still fails");
         }
         TTF_CloseFont(font);
         TTF_CloseFont(fallback);

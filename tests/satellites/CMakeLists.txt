@@ -31,7 +31,8 @@ endif()
 
 set(fonts "${CMAKE_CURRENT_SOURCE_DIR}/fonts")
 add_test(NAME ttf-typography COMMAND ttf-typography "${fonts}/Cantarell-VF.otf")
-add_test(NAME ttf-cap-band COMMAND ttf-cap-band "${fonts}/Cantarell-VF.otf" "${fonts}/STIXTwoText-Regular.otf" "${fonts}/Padauk-Regular.ttf" "${fonts}/NotoNaskhArabic-VF.ttf")
+add_test(NAME ttf-cap-band COMMAND ttf-cap-band "${fonts}/Cantarell-VF.otf" "${fonts}/STIXTwoText-Regular.otf" "${fonts}/Padauk-Regular.ttf" "${fonts}/NotoNaskhArabic-VF.ttf"
+  "${fonts}/LiberationMono-Regular.ttf")
 # Windows has no RPATH, so the tests find the DLLs in RUNTIME_DIR.
 if(WIN32 AND RUNTIME_DIR)
   set_tests_properties(ttf-typography ttf-cap-band PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${RUNTIME_DIR}")
