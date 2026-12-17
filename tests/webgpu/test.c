@@ -1021,6 +1021,164 @@ static bool BlitFloatTexture(SDL_GPUDevice *device, float *out_value)
     return true;
 }
 
+static Uint32 LevelSize(Uint32 size, Uint32 level)
+{
+    return SDL_max(1u, size >> level);
+}
+
+static Uint32 LevelsByteCount(Uint32 width, Uint32 height, Uint32 first_level, Uint32 num_levels)
+{
+    Uint32 count = 0;
+    for (Uint32 level = first_level; level < num_levels; level++) {
+        count += LevelSize(width, level) * LevelSize(height, level) * 4;
+    }
+    return count;
+}
+
+// Uploads every level of a width x height RGBA8 texture from pixels, which holds the levels tightly packed one after another.
+static bool UploadLevels(SDL_GPUDevice *device, SDL_GPUTexture *texture, Uint32 width, Uint32 height, Uint32 num_levels, const Uint8 *pixels)
+{
+    Uint32 size = LevelsByteCount(width, height, 0, num_levels);
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){ .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = size });
+    void *mapped = transfer ? SDL_MapGPUTransferBuffer(device, transfer, false) : NULL;
+    if (!mapped) {
+        return SDL_SetError("Creating the upload buffer failed: %s", SDL_GetError());
+    }
+    SDL_memcpy(mapped, pixels, size);
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    for (Uint32 level = 0; level < num_levels; level++) {
+        SDL_GPUTextureTransferInfo source = { .transfer_buffer = transfer, .offset = LevelsByteCount(width, height, 0, level) };
+        SDL_GPUTextureRegion destination = { .texture = texture, .mip_level = level, .w = LevelSize(width, level), .h = LevelSize(height, level), .d = 1 };
+        SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+    }
+    SDL_EndGPUCopyPass(copy_pass);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    return true;
+}
+
+// Uploads level0 to a width x height texture, generates its mipmaps, and downloads levels 1 and up tightly packed to out_pixels.
+// Those levels start with a sentinel value, so a level that generation skips keeps it.
+static bool GenerateMipmapsAndDownload(SDL_GPUDevice *device, SDL_GPUTextureFormat format, Uint32 width, Uint32 height, Uint32 num_levels, const Uint8 *level0, Uint8 *out_pixels)
+{
+    Uint32 level0_size = LevelsByteCount(width, height, 0, 1);
+    Uint32 size = LevelsByteCount(width, height, 1, num_levels);
+    Uint8 pixels[256];
+    if (level0_size + size > sizeof(pixels)) {
+        return SDL_SetError("The texture is too large for the test");
+    }
+    SDL_memcpy(pixels, level0, level0_size);
+    SDL_memset(pixels + level0_size, 0x11, size);
+
+    SDL_GPUTextureCreateInfo texture_info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = format,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = width,
+        .height = height,
+        .layer_count_or_depth = 1,
+        .num_levels = num_levels,
+    };
+    SDL_GPUTexture *texture = SDL_CreateGPUTexture(device, &texture_info);
+    SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){ .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = size });
+    if (!texture || !transfer) {
+        return SDL_SetError("Creating the mipmap resources failed: %s", SDL_GetError());
+    }
+    if (!UploadLevels(device, texture, width, height, num_levels, pixels)) {
+        return false;
+    }
+
+    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GenerateMipmapsForGPUTexture(cmd, texture);
+    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
+    for (Uint32 level = 1; level < num_levels; level++) {
+        SDL_GPUTextureRegion source = { .texture = texture, .mip_level = level, .w = LevelSize(width, level), .h = LevelSize(height, level), .d = 1 };
+        SDL_GPUTextureTransferInfo destination = { .transfer_buffer = transfer, .offset = LevelsByteCount(width, height, 1, level) };
+        SDL_DownloadFromGPUTexture(copy_pass, &source, &destination);
+    }
+    SDL_EndGPUCopyPass(copy_pass);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+        return SDL_SetError("SDL_SubmitGPUCommandBuffer: %s", SDL_GetError());
+    }
+    SDL_WaitForGPUIdle(device);
+
+    const Uint8 *mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    if (!mapped) {
+        return SDL_SetError("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
+    }
+    SDL_memcpy(out_pixels, mapped, size);
+    SDL_UnmapGPUTransferBuffer(device, transfer);
+
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    SDL_ReleaseGPUTexture(device, texture);
+    return true;
+}
+
+static bool BytesWithin(const Uint8 *actual, const Uint8 *expected, Uint32 count, int tolerance)
+{
+    for (Uint32 i = 0; i < count; i++) {
+        if (SDL_abs(actual[i] - expected[i]) > tolerance) {
+            return false;
+        }
+    }
+    return true;
+}
+
+#define LEVEL_ONE_FRAGMENT_CODE \
+    "@group(2) @binding(0) var fragment_texture: texture_2d<f32>;\n" \
+    "@group(2) @binding(1) var fragment_sampler: sampler;\n" \
+    "@fragment fn main() -> @location(0) vec4f {\n" \
+    "    return textureSampleLevel(fragment_texture, fragment_sampler, vec2f(0.5), 1.0);\n" \
+    "}\n"
+
+// Samples level 1 of a 2 x 2 texture whose level 0 is red and level 1 green, with a sampler of max_lod 0 into pixel 0
+// and one of max_lod 1000 into pixel 1.
+static bool SampleLevelOneWithMaxLod(SDL_GPUDevice *device, Uint8 out_pixels[8])
+{
+    static const Uint8 levels[] = {
+        255, 0, 0, 255, 255, 0, 0, 255,
+        255, 0, 0, 255, 255, 0, 0, 255,
+        0, 255, 0, 255
+    };
+    SDL_GPUTextureCreateInfo texture_info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width = 2,
+        .height = 2,
+        .layer_count_or_depth = 1,
+        .num_levels = 2,
+    };
+    SDL_GPUTexture *texture = SDL_CreateGPUTexture(device, &texture_info);
+    SDL_GPUSampler *clamped = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST, .max_lod = 0.0f });
+    SDL_GPUSampler *unclamped = SDL_CreateGPUSampler(device, &(SDL_GPUSamplerCreateInfo){ .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST, .max_lod = 1000.0f });
+    SDL_GPUGraphicsPipeline *pipeline = CreatePipeline(device, FULLSCREEN_VERTEX_CODE, 0, LEVEL_ONE_FRAGMENT_CODE, 1);
+    if (!texture || !clamped || !unclamped || !pipeline) {
+        return SDL_SetError("Creating the max_lod resources failed: %s", SDL_GetError());
+    }
+    if (!UploadLevels(device, texture, 2, 2, 2, levels)) {
+        return false;
+    }
+
+    TestDraw draws[2] = {
+        { .pipeline = pipeline, .fragment_bindings = { { .texture = texture, .sampler = clamped } }, .num_fragment_bindings = 1 },
+        { .pipeline = pipeline, .fragment_bindings = { { .texture = texture, .sampler = unclamped } }, .num_fragment_bindings = 1 },
+    };
+    bool drawn = RunDraws(device, draws, 2, out_pixels);
+
+    SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+    SDL_ReleaseGPUSampler(device, unclamped);
+    SDL_ReleaseGPUSampler(device, clamped);
+    SDL_ReleaseGPUTexture(device, texture);
+    return drawn;
+}
+
 static bool PixelsAreUniform(const Uint8 *pixels, Uint32 count, Uint32 bytes_per_pixel)
 {
     for (Uint32 i = 1; i < count; i++) {
@@ -1957,6 +2115,47 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
     }
     SDL_Log("Linear blit of a 32-bit float texture: %f", blitted_value);
     if (blitted_value != 0.75f) {
+        return SDL_APP_FAILURE;
+    }
+
+    // A 4 x 1 texture has levels of 2 x 1 and 1 x 1. Each level averages pairs of the level above, and the sums are even.
+    static const Uint8 narrow_level0[] = { 0, 10, 40, 40, 100, 30, 40, 80, 200, 250, 40, 120, 60, 150, 40, 160 };
+    static const Uint8 narrow_expected[] = { 50, 20, 40, 60, 130, 200, 40, 140, 90, 110, 40, 100 };
+    Uint8 narrow_levels[sizeof(narrow_expected)];
+    if (!GenerateMipmapsAndDownload(state->device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 1, 3, narrow_level0, narrow_levels)) {
+        SDL_Log("Generating the mipmaps of a 4x1 texture failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    bool narrow_match = BytesWithin(narrow_levels, narrow_expected, sizeof(narrow_expected), 1);
+    SDL_Log("Mipmaps of a 4x1 texture: level 1 starts %u %u %u %u, level 2 is %u %u %u %u (match: %s)",
+            narrow_levels[0], narrow_levels[1], narrow_levels[2], narrow_levels[3], narrow_levels[8], narrow_levels[9], narrow_levels[10], narrow_levels[11], narrow_match ? "yes" : "no");
+    if (!narrow_match) {
+        return SDL_APP_FAILURE;
+    }
+
+    // Black and white average to 0.5 in linear light, which sRGB encodes as 188 of 255.
+    static const Uint8 srgb_level0[] = { 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255 };
+    static const Uint8 srgb_expected[] = { 188, 188, 188, 255 };
+    Uint8 srgb_level1[sizeof(srgb_expected)];
+    if (!GenerateMipmapsAndDownload(state->device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, 2, 2, 2, srgb_level0, srgb_level1)) {
+        SDL_Log("Generating the mipmaps of a 2x2 sRGB texture failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    bool srgb_match = BytesWithin(srgb_level1, srgb_expected, sizeof(srgb_expected), 3);
+    SDL_Log("Mipmaps of a 2x2 sRGB texture of black and white: level 1 is %u %u %u %u (match: %s)", srgb_level1[0], srgb_level1[1], srgb_level1[2], srgb_level1[3], srgb_match ? "yes" : "no");
+    if (!srgb_match) {
+        return SDL_APP_FAILURE;
+    }
+
+    Uint8 max_lod_pixels[8] = { 0 };
+    if (!SampleLevelOneWithMaxLod(state->device, max_lod_pixels)) {
+        SDL_Log("Sampling with max_lod failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    SDL_Log("Sampling level 1 with max_lod 0: %u %u %u %u, with max_lod 1000: %u %u %u %u",
+            max_lod_pixels[0], max_lod_pixels[1], max_lod_pixels[2], max_lod_pixels[3], max_lod_pixels[4], max_lod_pixels[5], max_lod_pixels[6], max_lod_pixels[7]);
+    if (!CheckChannel(max_lod_pixels, 0, 0, 255) || !CheckChannel(max_lod_pixels, 0, 1, 0) || !CheckChannel(max_lod_pixels, 1, 0, 0) || !CheckChannel(max_lod_pixels, 1, 1, 255)) {
+        SDL_Log("%s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
 

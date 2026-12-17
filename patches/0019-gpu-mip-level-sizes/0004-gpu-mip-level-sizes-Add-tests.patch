@@ -1,0 +1,238 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:52:06 +0100
+Subject: [PATCH] gpu-mip-level-sizes: Add tests
+
+---
+ test/CMakeLists.txt   |   1 +
+ test/testgpumipmaps.c | 209 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 210 insertions(+)
+ create mode 100644 test/testgpumipmaps.c
+
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 08f7d58cae5260af669ba2b513418983558a79b3..0e2a9e7c0acc3e19c44798a538ac2a89438a649f 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -337,6 +337,7 @@ add_sdl_test_executable(testhittesting SOURCES testhittesting.c)
+ add_sdl_test_executable(testmousepassthrough SOURCES testmousepassthrough.c)
+ add_sdl_test_executable(testinputregion SOURCES testinputregion.c)
+ add_sdl_test_executable(testgpucleanup SOURCES testgpucleanup.c)
++add_sdl_test_executable(testgpumipmaps SOURCES testgpumipmaps.c)
+ add_sdl_test_executable(testdraw SOURCES testdraw.c)
+ add_sdl_test_executable(testdrawchessboard SOURCES testdrawchessboard.c)
+ add_sdl_test_executable(testdropfile MAIN_CALLBACKS SOURCES testdropfile.c)
+diff --git a/test/testgpumipmaps.c b/test/testgpumipmaps.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e3a21690a4530e826a16dc2398be502d1614d75
+--- /dev/null
++++ b/test/testgpumipmaps.c
+@@ -0,0 +1,209 @@
++/*
++  Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
++
++  This software is provided 'as-is', without any express or implied
++  warranty.  In no event will the authors be held liable for any damages
++  arising from the use of this software.
++
++  Permission is granted to anyone to use this software for any purpose,
++  including commercial applications, and to alter it and redistribute it
++  freely.
++*/
++
++/* Fills the levels of small textures below the first and reads every level back.
++ * A 4 x 1 texture has levels of 2 x 1 and 1 x 1, whose height is 0 unless each side is floored at 1.
++ * Its mipmaps are generated with SDL_GenerateMipmapsForGPUTexture. In further cases, render passes clear its levels to red,
++ * and SDL_BlitGPUTexture copies a red texture into them, which on Direct3D 12 and Metal draws into each level.
++ * A 2 x 2 sRGB texture of two black and two white texels averages in linear light to about 188, not 128.
++ * Every level below the first starts with a sentinel value, so a level that is skipped fails.
++ */
++
++#include <SDL3/SDL.h>
++#include <SDL3/SDL_main.h>
++
++#define BYTES_PER_PIXEL 4
++#define SENTINEL 0x11
++
++typedef enum LevelFill
++{
++    FILL_GENERATE_MIPMAPS,
++    FILL_CLEAR_RED,
++    FILL_BLIT_RED,
++} LevelFill;
++
++static Uint32 LevelSize(Uint32 size, Uint32 level)
++{
++    return SDL_max(1u, size >> level);
++}
++
++static bool RunCase(SDL_GPUDevice *device, const char *name, SDL_GPUTextureFormat format, Uint32 width, Uint32 height, Uint32 num_levels, const Uint8 *level0, LevelFill fill, const Uint8 *expected, int tolerance)
++{
++    static const Uint8 red_texel[BYTES_PER_PIXEL] = { 255, 0, 0, 255 };
++    SDL_GPUTexture *texture = NULL;
++    SDL_GPUTexture *red = NULL;
++    SDL_GPUTransferBuffer *upload = NULL;
++    SDL_GPUTransferBuffer *download = NULL;
++    SDL_GPUFence *fence = NULL;
++    Uint32 level_offsets[16];
++    Uint32 total_size = 0;
++    bool passed = false;
++
++    for (Uint32 level = 0; level < num_levels; level++) {
++        level_offsets[level] = total_size;
++        total_size += LevelSize(width, level) * LevelSize(height, level) * BYTES_PER_PIXEL;
++    }
++
++    SDL_GPUTextureCreateInfo texture_info = {
++        .type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
++        .width = width, .height = height, .layer_count_or_depth = 1, .num_levels = num_levels
++    };
++    SDL_GPUTextureCreateInfo red_info = {
++        .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
++        .width = 1, .height = 1, .layer_count_or_depth = 1, .num_levels = 1
++    };
++    // The red texel follows the levels in the upload buffer.
++    SDL_GPUTransferBufferCreateInfo upload_info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = total_size + BYTES_PER_PIXEL };
++    SDL_GPUTransferBufferCreateInfo download_info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = total_size };
++    texture = SDL_CreateGPUTexture(device, &texture_info);
++    red = SDL_CreateGPUTexture(device, &red_info);
++    upload = SDL_CreateGPUTransferBuffer(device, &upload_info);
++    download = SDL_CreateGPUTransferBuffer(device, &download_info);
++    if (!texture || !red || !upload || !download) {
++        SDL_Log("%s: creating the resources failed: %s", name, SDL_GetError());
++        goto done;
++    }
++
++    Uint8 *mapped = SDL_MapGPUTransferBuffer(device, upload, false);
++    if (!mapped) {
++        SDL_Log("%s: SDL_MapGPUTransferBuffer failed: %s", name, SDL_GetError());
++        goto done;
++    }
++    SDL_memset(mapped, SENTINEL, total_size);
++    SDL_memcpy(mapped, level0, (size_t)width * height * BYTES_PER_PIXEL);
++    SDL_memcpy(mapped + total_size, red_texel, BYTES_PER_PIXEL);
++    SDL_UnmapGPUTransferBuffer(device, upload);
++
++    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
++    SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(cmd);
++    for (Uint32 level = 0; level < num_levels; level++) {
++        SDL_GPUTextureTransferInfo source = { .transfer_buffer = upload, .offset = level_offsets[level] };
++        SDL_GPUTextureRegion destination = { .texture = texture, .mip_level = level, .w = LevelSize(width, level), .h = LevelSize(height, level), .d = 1 };
++        SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
++    }
++    SDL_GPUTextureTransferInfo red_source = { .transfer_buffer = upload, .offset = total_size };
++    SDL_GPUTextureRegion red_destination = { .texture = red, .w = 1, .h = 1, .d = 1 };
++    SDL_UploadToGPUTexture(copy_pass, &red_source, &red_destination, false);
++    SDL_EndGPUCopyPass(copy_pass);
++
++    if (fill == FILL_GENERATE_MIPMAPS) {
++        SDL_GenerateMipmapsForGPUTexture(cmd, texture);
++    }
++    for (Uint32 level = 1; level < num_levels && fill != FILL_GENERATE_MIPMAPS; level++) {
++        if (fill == FILL_CLEAR_RED) {
++            SDL_GPUColorTargetInfo color_target = { .texture = texture, .mip_level = level, .clear_color = { 1.0f, 0.0f, 0.0f, 1.0f }, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE };
++            SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &color_target, 1, NULL));
++        } else {
++            SDL_GPUBlitInfo blit = {
++                .source = { .texture = red, .w = 1, .h = 1 },
++                .destination = { .texture = texture, .mip_level = level, .w = LevelSize(width, level), .h = LevelSize(height, level) },
++                .load_op = SDL_GPU_LOADOP_LOAD,
++                .filter = SDL_GPU_FILTER_NEAREST,
++            };
++            SDL_BlitGPUTexture(cmd, &blit);
++        }
++    }
++
++    copy_pass = SDL_BeginGPUCopyPass(cmd);
++    for (Uint32 level = 1; level < num_levels; level++) {
++        SDL_GPUTextureRegion source = { .texture = texture, .mip_level = level, .w = LevelSize(width, level), .h = LevelSize(height, level), .d = 1 };
++        SDL_GPUTextureTransferInfo destination = { .transfer_buffer = download, .offset = level_offsets[level] };
++        SDL_DownloadFromGPUTexture(copy_pass, &source, &destination);
++    }
++    SDL_EndGPUCopyPass(copy_pass);
++
++    fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
++    if (!fence || !SDL_WaitForGPUFences(device, true, &fence, 1)) {
++        SDL_Log("%s: submitting failed: %s", name, SDL_GetError());
++        goto done;
++    }
++
++    const Uint8 *result = SDL_MapGPUTransferBuffer(device, download, false);
++    if (!result) {
++        SDL_Log("%s: SDL_MapGPUTransferBuffer failed: %s", name, SDL_GetError());
++        goto done;
++    }
++    passed = true;
++    for (Uint32 i = level_offsets[1]; i < total_size; i++) {
++        int actual = result[i];
++        int wanted = expected[i - level_offsets[1]];
++        if (SDL_abs(actual - wanted) > tolerance) {
++            SDL_Log("%s: byte %u below level 0 is %d, expected %d", name, (unsigned)(i - level_offsets[1]), actual, wanted);
++            passed = false;
++        }
++    }
++    SDL_UnmapGPUTransferBuffer(device, download);
++    SDL_Log("%s %s", name, passed ? "passed" : "failed");
++
++done:
++    SDL_ReleaseGPUFence(device, fence);
++    SDL_ReleaseGPUTransferBuffer(device, download);
++    SDL_ReleaseGPUTransferBuffer(device, upload);
++    SDL_ReleaseGPUTexture(device, red);
++    SDL_ReleaseGPUTexture(device, texture);
++    return passed;
++}
++
++int main(int argc, char *argv[])
++{
++    // Each level averages pairs of the level above, so the sums are even and the averages exact.
++    static const Uint8 narrow_level0[] = {
++        0, 10, 40, 40,
++        100, 30, 40, 80,
++        200, 250, 40, 120,
++        60, 150, 40, 160
++    };
++    static const Uint8 narrow_expected[] = {
++        50, 20, 40, 60,
++        130, 200, 40, 140,
++        90, 110, 40, 100
++    };
++    // Black and white average to 0.5 in linear light, which sRGB encodes as 0.735, or 188 of 255.
++    static const Uint8 srgb_level0[] = {
++        0, 0, 0, 255,
++        255, 255, 255, 255,
++        255, 255, 255, 255,
++        0, 0, 0, 255
++    };
++    static const Uint8 srgb_expected[] = { 188, 188, 188, 255 };
++    static const Uint8 red_expected[] = {
++        255, 0, 0, 255,
++        255, 0, 0, 255,
++        255, 0, 0, 255
++    };
++    SDL_GPUDevice *device = NULL;
++    int result = 1;
++
++    if (!SDL_Init(SDL_INIT_VIDEO)) {
++        SDL_Log("SDL_Init failed: %s", SDL_GetError());
++        return 1;
++    }
++
++    device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, true, NULL);
++    if (!device) {
++        SDL_Log("SDL_CreateGPUDevice failed: %s", SDL_GetError());
++        goto quit;
++    }
++    SDL_Log("GPU driver: %s", SDL_GetGPUDeviceDriver(device));
++
++    bool narrow = RunCase(device, "4 x 1 R8G8B8A8_UNORM mipmaps", SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 1, 3, narrow_level0, FILL_GENERATE_MIPMAPS, narrow_expected, 1);
++    bool srgb = RunCase(device, "2 x 2 R8G8B8A8_UNORM_SRGB mipmaps", SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, 2, 2, 2, srgb_level0, FILL_GENERATE_MIPMAPS, srgb_expected, 3);
++    bool cleared = RunCase(device, "4 x 1 R8G8B8A8_UNORM levels cleared in render passes", SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 1, 3, narrow_level0, FILL_CLEAR_RED, red_expected, 0);
++    bool blitted = RunCase(device, "4 x 1 R8G8B8A8_UNORM levels blitted from a red texture", SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 1, 3, narrow_level0, FILL_BLIT_RED, red_expected, 0);
++    result = narrow && srgb && cleared && blitted ? 0 : 1;
++
++quit:
++    SDL_DestroyGPUDevice(device);
++    SDL_Log("testgpumipmaps %s", result == 0 ? "PASSED" : "FAILED");
++    SDL_Quit();
++    return result;
++}

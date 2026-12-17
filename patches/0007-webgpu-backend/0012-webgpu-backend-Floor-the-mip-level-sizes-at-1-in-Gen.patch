@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:52:17 +0100
+Subject: [PATCH] webgpu-backend: Floor the mip level sizes at 1 in
+ GenerateMipmaps
+
+---
+ src/gpu/webgpu/SDL_gpu_webgpu.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
+index e7c9c0e0948b0cf3540172fa7ceb030fc0b2e796..ffae037a96bb7bd18f7477fea3bcdebc5bb50f11 100644
+--- a/src/gpu/webgpu/SDL_gpu_webgpu.c
++++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
+@@ -4593,8 +4593,8 @@ static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUT
+                 .h = currentSizeY,
+             };
+ 
+-            currentSizeX /= 2;
+-            currentSizeY /= 2;
++            currentSizeX = SDL_max(1u, currentSizeX / 2);
++            currentSizeY = SDL_max(1u, currentSizeY / 2);
+ 
+             SDL_GPUBlitRegion destination = {
+                 .texture = renderTexture,
