@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:52:17 +0100
+Subject: [PATCH] webgpu-backend: Pass the sampler's max_lod through as the
+ other backends do
+
+---
+ src/gpu/webgpu/SDL_gpu_webgpu.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/gpu/webgpu/SDL_gpu_webgpu.c b/src/gpu/webgpu/SDL_gpu_webgpu.c
+index ffae037a96bb7bd18f7477fea3bcdebc5bb50f11..cd3c692f3bfb2723290bee0828ad44148ff3c699 100644
+--- a/src/gpu/webgpu/SDL_gpu_webgpu.c
++++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
+@@ -3553,7 +3553,7 @@ static SDL_GPUSampler *WEBGPU_CreateSampler(SDL_GPURenderer *device, const SDL_G
+     desc.addressModeW = SDLToWebGPU_AddressMode[createInfo->address_mode_w];
+     desc.compare = SDLToWebGPU_CompareFunc[createInfo->compare_op];
+ 
+-    desc.lodMaxClamp = createInfo->max_lod == 0 ? 32.0f : createInfo->max_lod;
++    desc.lodMaxClamp = createInfo->max_lod;
+     desc.lodMinClamp = createInfo->min_lod < 0 ? 0 : createInfo->min_lod;
+     desc.magFilter = SDLToWebGPU_FilterMode[createInfo->mag_filter];
+     desc.minFilter = SDLToWebGPU_FilterMode[createInfo->min_filter];
+@@ -4266,6 +4266,7 @@ static void WEBGPU_INTERNAL_InitBlitResources(
+         .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+         .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
++        .max_lod = 1000,
+     };
+ 
+     renderer->blitResources.blitNearestSampler = WEBGPU_CreateSampler(
+@@ -4283,6 +4284,7 @@ static void WEBGPU_INTERNAL_InitBlitResources(
+         .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+         .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
++        .max_lod = 1000,
+     };
+ 
+     renderer->blitResources.blitLinearSampler = WEBGPU_CreateSampler(

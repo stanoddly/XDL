@@ -24,6 +24,8 @@ WebGPU fixes sample types in the pipeline, so `SDL_CreateGPUGraphicsPipeline` an
 
 The 16-bit unorm and snorm formats need the `texture-formats-tier1` feature. With it, they can be sampled.
 
+A sampler's `max_lod` limits the levels it reads, as on the other backends. For example, a sampler with `max_lod = 0` reads only level 0 of a texture with mips. The original backend read every level when `max_lod` was 0.
+
 ## Blocking calls
 
 WebGPU is asynchronous. The adapter and device requests, `SDL_WaitForGPUFences`, `SDL_WaitForGPUIdle` and `SDL_WaitAndAcquireGPUSwapchainTexture` spin on `SDL_DelayNS`, which yields to the browser only under `-sASYNCIFY` or `-sJSPI`. Without one of those, they never return.
@@ -58,3 +60,5 @@ tests/webgpu/run-test.sh
 It prints `GPU driver 0: webgpu`, passes its readbacks, submits its frames, and ends with `XDL WebGPU test PASSED`. It also adopts a device that the page requested, checks its name, and destroys it in the page to check that SDL notices the loss.
 
 The script runs the page twice. The second run hides `float32-filterable` and the `texture-formats` tiers from the adapter, so the test also covers a device without them. Both runs sample depth, 32-bit float and, where supported, 16-bit unorm and snorm textures, check that a draw or dispatch with a wrong sampler is skipped while the next one runs, and must pass.
+
+The test also generates mipmaps for a 4 × 1 texture, whose smaller levels have a height of 1, and for a 2 × 2 sRGB texture, which must average in linear light. It checks that a sampler with `max_lod = 0` reads only level 0.

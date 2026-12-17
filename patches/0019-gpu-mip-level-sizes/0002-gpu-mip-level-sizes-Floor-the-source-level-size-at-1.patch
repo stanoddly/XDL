@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:50:44 +0100
+Subject: [PATCH] gpu-mip-level-sizes: Floor the source level size at 1 in the
+ shared blit
+
+---
+ src/gpu/SDL_gpu.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/src/gpu/SDL_gpu.c b/src/gpu/SDL_gpu.c
+index 03100dca3a619cc7b795cc051599866babfb6fcf..01b4558fde22d66d500cd8c40eb752abf69d1b2f 100644
+--- a/src/gpu/SDL_gpu.c
++++ b/src/gpu/SDL_gpu.c
+@@ -443,6 +443,8 @@ void SDL_GPU_BlitCommon(
+     SDL_GPUViewport viewport;
+     SDL_GPUTextureSamplerBinding texture_sampler_binding;
+     BlitFragmentUniforms blit_fragment_uniforms;
++    Uint32 src_level_width;
++    Uint32 src_level_height;
+     Uint32 layer_divisor;
+ 
+     blit_pipeline = SDL_GPU_FetchBlitPipeline(
+@@ -501,10 +503,12 @@ void SDL_GPU_BlitCommon(
+         &texture_sampler_binding,
+         1);
+ 
+-    blit_fragment_uniforms.left = (float)info->source.x / (src_header->info.width >> info->source.mip_level);
+-    blit_fragment_uniforms.top = (float)info->source.y / (src_header->info.height >> info->source.mip_level);
+-    blit_fragment_uniforms.width = (float)info->source.w / (src_header->info.width >> info->source.mip_level);
+-    blit_fragment_uniforms.height = (float)info->source.h / (src_header->info.height >> info->source.mip_level);
++    src_level_width = SDL_max(1u, src_header->info.width >> info->source.mip_level);
++    src_level_height = SDL_max(1u, src_header->info.height >> info->source.mip_level);
++    blit_fragment_uniforms.left = (float)info->source.x / src_level_width;
++    blit_fragment_uniforms.top = (float)info->source.y / src_level_height;
++    blit_fragment_uniforms.width = (float)info->source.w / src_level_width;
++    blit_fragment_uniforms.height = (float)info->source.h / src_level_height;
+     blit_fragment_uniforms.mip_level = info->source.mip_level;
+ 
+     layer_divisor = (src_header->info.type == SDL_GPU_TEXTURETYPE_3D) ? src_header->info.layer_count_or_depth : 1;
