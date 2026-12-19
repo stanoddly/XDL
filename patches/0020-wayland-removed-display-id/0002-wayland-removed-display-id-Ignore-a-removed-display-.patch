@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:25:59 +0100
+Subject: [PATCH] wayland-removed-display-id: Ignore a removed display's ID in
+ the fullscreen mode in SDL_GetDisplayForWindow
+
+---
+ src/video/SDL_video.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
+index eb2d7cd89508fd0d7c8b8fb725a756da873ce0ea..4a03f3bb76990958a3bd1f687fb3ebb646a3eb8a 100644
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -1798,6 +1798,11 @@ SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window)
+     // An explicit fullscreen display overrides all
+     if (window->flags & SDL_WINDOW_FULLSCREEN) {
+         displayID = window->current_fullscreen_mode.displayID;
++
++        // The fullscreen mode keeps the ID of its display after the display is removed
++        if (displayID && SDL_GetDisplayIndex(displayID) < 0) {
++            displayID = 0;
++        }
+     }
+ 
+     if (!displayID) {

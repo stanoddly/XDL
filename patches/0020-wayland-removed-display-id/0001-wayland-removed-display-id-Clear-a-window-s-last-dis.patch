@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:25:59 +0100
+Subject: [PATCH] wayland-removed-display-id: Clear a window's last display ID
+ when that display is removed
+
+---
+ src/video/wayland/SDL_waylandvideo.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+index be001e149a54a553a59bae370f83afd35500b2ed..b2be889588e9a4eff5ca6c1b3a945ad5fe8961cd 100644
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -1212,6 +1212,11 @@ static void Wayland_free_display(SDL_VideoDisplay *display, bool send_event)
+          */
+         for (SDL_Window *window = SDL_GetVideoDevice()->windows; window; window = window->next) {
+             Wayland_RemoveOutputFromWindow(window->internal, display_data);
++
++            // The window may be on no other output, so nothing else replaces the ID of the removed display.
++            if (window->internal->last_displayID == display->id) {
++                window->internal->last_displayID = 0;
++            }
+         }
+ 
+         SDL_free(display_data->wl_output_name);
