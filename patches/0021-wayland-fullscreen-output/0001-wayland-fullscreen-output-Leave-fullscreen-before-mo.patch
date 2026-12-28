@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:39:23 +0100
+Subject: [PATCH] wayland-fullscreen-output: Leave fullscreen before moving a
+ fullscreen window to another output
+
+---
+ src/video/wayland/SDL_waylandwindow.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 54584d4ccdf755134a3aabe4c5d5002946ea0645..5c56d94f9a04dab8dea14618cb6658396a6af762 100644
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -640,6 +640,22 @@ static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool ful
+     wl_callback_add_listener(cb, &fullscreen_deadline_listener, (void *)((uintptr_t)window->id));
+ }
+ 
++/* Some compositors ignore a request to change the output when the window is already fullscreen, so leave fullscreen first.
++ *
++ * Don't use this when handling a configure event. A compositor can send one event for leaving and one for entering, and
++ * responding to the latter by leaving and entering again would never end.
++ */
++static void ChangeFullscreenOutput(SDL_Window *window, struct wl_output *output)
++{
++    SDL_WindowData *wind = window->internal;
++
++    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && wind->shell_surface.xdg.toplevel.xdg_toplevel) {
++        xdg_toplevel_unset_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel);
++    }
++
++    SetFullscreen(window, output, true);
++}
++
+ static void UpdateWindowFullscreen(SDL_Window *window, bool fullscreen)
+ {
+     SDL_WindowData *wind = window->internal;
+@@ -2472,7 +2488,7 @@ SDL_FullscreenResult Wayland_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Win
+          */
+         if (wind->last_displayID != display->id) {
+             wind->fullscreen_was_positioned = true;
+-            SetFullscreen(window, output, true);
++            ChangeFullscreenOutput(window, output);
+         } else {
+             ConfigureWindowGeometry(window);
+             CommitLibdecorFrame(window);
+@@ -2949,7 +2965,7 @@ bool Wayland_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
+             SDL_VideoDisplay *display = SDL_GetVideoDisplayForFullscreenWindow(window);
+             if (display && wind->last_displayID != display->id) {
+                 struct wl_output *output = display->internal->output;
+-                SetFullscreen(window, output, true);
++                ChangeFullscreenOutput(window, output);
+ 
+                 return true;
+             }

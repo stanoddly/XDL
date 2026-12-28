@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: botoddly <250804054+botoddly@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:39:23 +0100
+Subject: [PATCH] wayland-fullscreen-output: Do the same for a libdecor window
+
+---
+ src/video/wayland/SDL_waylandwindow.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 5c56d94f9a04dab8dea14618cb6658396a6af762..fc5e72aa5921613812ed881b275e370040cafd39 100644
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -649,6 +649,11 @@ static void ChangeFullscreenOutput(SDL_Window *window, struct wl_output *output)
+ {
+     SDL_WindowData *wind = window->internal;
+ 
++#ifdef HAVE_LIBDECOR_H
++    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR && wind->shell_surface.libdecor.frame) {
++        libdecor_frame_unset_fullscreen(wind->shell_surface.libdecor.frame);
++    } else
++#endif
+     if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && wind->shell_surface.xdg.toplevel.xdg_toplevel) {
+         xdg_toplevel_unset_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel);
+     }
